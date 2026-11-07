@@ -600,10 +600,10 @@ export default function Cuadre({
             bgcolor: "#16161c",
             border: "1px solid rgba(255,255,255,0.06)",
             borderRadius: "18px",
-            overflow: "hidden",
+            overflowX: "auto",
           }}
         >
-          <Table size="small">
+          <Table size="small" sx={{ minWidth: 550 }}>
             <TableHead>
               <TableRow sx={{ bgcolor: "#1a1a24" }}>
                 <TableCell sx={{ color: "#888899", fontWeight: 800, py: 1.4, fontSize: "0.78rem", width: "40%", borderColor: "rgba(255,255,255,0.06)" }}>
@@ -763,10 +763,10 @@ export default function Cuadre({
               bgcolor: "#16161c",
               border: "1px solid rgba(255,255,255,0.06)",
               borderRadius: "18px",
-              overflow: "hidden",
+              overflowX: "auto",
             }}
           >
-            <Table size="small">
+            <Table size="small" sx={{ minWidth: 400 }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: "#1a1a24" }}>
                   <TableCell sx={{ color: "#888899", fontWeight: 800, py: 1.2, fontSize: "0.75rem", borderColor: "rgba(255,255,255,0.06)" }}>
@@ -896,10 +896,10 @@ export default function Cuadre({
               bgcolor: "#16161c",
               border: "1px solid rgba(255,255,255,0.06)",
               borderRadius: "18px",
-              overflow: "hidden",
+              overflowX: "auto",
             }}
           >
-            <Table size="small">
+            <Table size="small" sx={{ minWidth: 400 }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: "#1a1a24" }}>
                   <TableCell sx={{ color: "#888899", fontWeight: 800, py: 1.2, fontSize: "0.75rem", borderColor: "rgba(255,255,255,0.06)" }}>

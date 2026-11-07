@@ -112,14 +112,14 @@ export default function App() {
         }}
       >
         {/* ═════════════════════════════════════════════════════════════ */}
-        {/* 1. BARRA LATERAL IZQUIERDA (Icon Rail - Estilo Referencia)   */}
+        {/* 1. BARRA LATERAL IZQUIERDA (Icon Rail - Desktop y Tablet)     */}
         {/* ═════════════════════════════════════════════════════════════ */}
         <Box
           sx={{
             width: 72,
             bgcolor: "#0f0f13",
             borderRight: "1px solid rgba(255, 255, 255, 0.06)",
-            display: "flex",
+            display: { xs: "none", md: "flex" },
             flexDirection: "column",
             alignItems: "center",
             py: 2,
@@ -424,7 +424,16 @@ export default function App() {
         {/* ═════════════════════════════════════════════════════════════ */}
         {/* 2. ESPACIO DE TRABAJO PRINCIPAL SEGÚN LA VISTA ACTIVA         */}
         {/* ═════════════════════════════════════════════════════════════ */}
-        <Box sx={{ flex: 1, overflow: "hidden", bgcolor: "#0d0d11" }}>
+        <Box
+          sx={{
+            flex: 1,
+            overflow: "hidden",
+            bgcolor: "#0d0d11",
+            pb: { xs: "60px", md: 0 },
+            height: "100%",
+            width: { xs: "100%", md: "calc(100% - 72px)" },
+          }}
+        >
           {view === "pos" && (
             <POS
               currentUser={currentUser}
@@ -484,6 +493,155 @@ export default function App() {
               onNavigateToDomicilios={() => setView("domicilios")}
             />
           )}
+        </Box>
+
+        {/* ═════════════════════════════════════════════════════════════ */}
+        {/* 3. BARRA DE NAVEGACIÓN INFERIOR (MÓVIL / PANTALLAS PEQUEÑAS)  */}
+        {/* ═════════════════════════════════════════════════════════════ */}
+        <Box
+          sx={{
+            display: { xs: "flex", md: "none" },
+            position: "fixed",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 60,
+            bgcolor: "#111116",
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            zIndex: 1200,
+            alignItems: "center",
+            justifyContent: "space-around",
+            px: 1,
+            boxShadow: "0 -4px 20px rgba(0,0,0,0.5)",
+          }}
+        >
+          {/* POS */}
+          <Box
+            onClick={() => setView("pos")}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              color: view === "pos" ? "#f0b429" : "#777788",
+              gap: 0.3,
+            }}
+          >
+            <PointOfSaleIcon sx={{ fontSize: 21 }} />
+            <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+              POS
+            </Typography>
+          </Box>
+
+          {/* Mesas */}
+          <Box
+            onClick={() => {
+              setView("mesas");
+              setRefreshKey((k) => k + 1);
+            }}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              color: view === "mesas" ? "#f0b429" : "#777788",
+              gap: 0.3,
+              position: "relative",
+            }}
+          >
+            <Badge badgeContent={occupiedCount} color="error" max={9}>
+              <TableRestaurantIcon sx={{ fontSize: 21 }} />
+            </Badge>
+            <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+              Mesas
+            </Typography>
+          </Box>
+
+          {/* Domicilios */}
+          <Box
+            onClick={() => {
+              setView("domicilios");
+              setRefreshKey((k) => k + 1);
+            }}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              color: view === "domicilios" ? "#f0b429" : "#777788",
+              gap: 0.3,
+              position: "relative",
+            }}
+          >
+            <Badge badgeContent={activeDeliveriesCount} color="warning" max={9}>
+              <DeliveryDiningIcon sx={{ fontSize: 21 }} />
+            </Badge>
+            <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+              Envíos
+            </Typography>
+          </Box>
+
+          {/* Facturas */}
+          <Box
+            onClick={() => {
+              setView("ventas");
+              setRefreshKey((k) => k + 1);
+            }}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              color: view === "ventas" ? "#f0b429" : "#777788",
+              gap: 0.3,
+            }}
+          >
+            <ReceiptIcon sx={{ fontSize: 21 }} />
+            <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+              Facturas
+            </Typography>
+          </Box>
+
+          {/* Cuadre (si no es mesero) */}
+          {!isMesero && (
+            <Box
+              onClick={() => {
+                setView("cuadre");
+                setRefreshKey((k) => k + 1);
+              }}
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                cursor: "pointer",
+                color: view === "cuadre" ? "#f0b429" : "#777788",
+                gap: 0.3,
+              }}
+            >
+              <AccountBalanceWalletIcon sx={{ fontSize: 21 }} />
+              <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+                Cuadre
+              </Typography>
+            </Box>
+          )}
+
+          {/* Salir */}
+          <Box
+            onClick={handleLogout}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              cursor: "pointer",
+              color: "#ff5252",
+              gap: 0.3,
+            }}
+          >
+            <LogoutIcon sx={{ fontSize: 20 }} />
+            <Typography variant="caption" sx={{ fontSize: "0.68rem", fontWeight: 700 }}>
+              Salir
+            </Typography>
+          </Box>
         </Box>
       </Box>
     </ThemeProvider>

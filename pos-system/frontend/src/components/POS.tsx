@@ -18,7 +18,10 @@ import {
   Tooltip,
   Switch,
   FormControlLabel,
+  Drawer,
+  Badge,
 } from "@mui/material";
+import ShoppingCartIcon from "@mui/icons-material/ShoppingCart";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
 import SearchIcon from "@mui/icons-material/Search";
@@ -91,6 +94,7 @@ export default function POS({
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [previewReceipt, setPreviewReceipt] = useState<ReceiptData | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mobileCartDrawerOpen, setMobileCartDrawerOpen] = useState(false);
 
   // Modales y Estado Domicilio
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
@@ -328,6 +332,460 @@ export default function POS({
     ? currentCategoryObj.name
     : "Productos";
 
+  const renderOrderPanel = (isDrawer = false) => (
+    <>
+      {/* Cabecera de la Orden */}
+      <Box sx={{ mb: 2 }}>
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+          }}
+        >
+          <Box>
+            <Typography
+              variant="h6"
+              fontWeight={900}
+              sx={{ color: "white", fontSize: "1.2rem", letterSpacing: 0.3 }}
+            >
+              Order #{selectedTable ? selectedTable.id : "123"}
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{ color: "#777788", fontWeight: 600, display: "block" }}
+            >
+              Order Details
+            </Typography>
+            <Typography variant="caption" sx={{ color: "#f0b429", fontWeight: 700 }}>
+              por {currentUser.name} • {selectedTable ? selectedTable.name : "Mostrador"}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {cart.length > 0 && (
+              <>
+                <Tooltip title="Imprimir / Ver Pre-Cuenta o Ticket">
+                  <IconButton
+                    size="small"
+                    onClick={handlePreviewReceipt}
+                    sx={{
+                      color: "#f0b429",
+                      bgcolor: "rgba(240,180,41,0.12)",
+                      border: "1px solid rgba(240,180,41,0.3)",
+                      p: 0.5,
+                      "&:hover": { bgcolor: "rgba(240,180,41,0.25)" },
+                    }}
+                  >
+                    <ReceiptLongIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+                <Button
+                  size="small"
+                  onClick={clearCart}
+                  sx={{
+                    color: "#ff5252",
+                    fontSize: "0.72rem",
+                    textTransform: "none",
+                    fontWeight: 700,
+                    p: 0.2,
+                    "&:hover": { bgcolor: "transparent", color: "#ff1744" },
+                  }}
+                >
+                  Clear All
+                </Button>
+              </>
+            )}
+
+            {isDrawer && (
+              <IconButton
+                size="small"
+                onClick={() => setMobileCartDrawerOpen(false)}
+                sx={{
+                  color: "#aaa",
+                  bgcolor: "rgba(255,255,255,0.06)",
+                  p: 0.6,
+                  borderRadius: "10px",
+                  "&:hover": { color: "white", bgcolor: "rgba(255,255,255,0.15)" },
+                }}
+              >
+                <CloseIcon sx={{ fontSize: 18 }} />
+              </IconButton>
+            )}
+          </Box>
+        </Box>
+      </Box>
+
+      {/* ═══════ LISTA DE ITEMS EN LA COMANDA ═══════ */}
+      <Box
+        sx={{
+          flex: 1,
+          overflowY: "auto",
+          pr: 0.5,
+          mb: 2,
+          "&::-webkit-scrollbar": { width: 4 },
+          "&::-webkit-scrollbar-thumb": {
+            bgcolor: "rgba(255,255,255,0.08)",
+            borderRadius: 2,
+          },
+        }}
+      >
+        {cart.length === 0 ? (
+          <Box
+            sx={{
+              py: 6,
+              textAlign: "center",
+              color: "#555566",
+              border: "1px dashed rgba(255,255,255,0.06)",
+              borderRadius: "16px",
+              my: 2,
+              p: 3,
+            }}
+          >
+            <Typography variant="body2" sx={{ color: "#777788", fontWeight: 600, mb: 0.5 }}>
+              No hay productos en la orden
+            </Typography>
+            <Typography variant="caption" sx={{ color: "#555" }}>
+              Toca los platos del catálogo para añadirlos
+            </Typography>
+          </Box>
+        ) : (
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.2 }}>
+            {cart.map((item) => {
+              const product = MENU.find((p) => p.id === item.productId);
+              return (
+                <Box
+                  key={item.productId}
+                  sx={{
+                    bgcolor: "#181820",
+                    border: "1px solid rgba(255,255,255,0.04)",
+                    borderRadius: "14px",
+                    p: 1.2,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1.2,
+                    transition: "all 0.15s ease",
+                    "&:hover": {
+                      borderColor: "rgba(255,255,255,0.1)",
+                      bgcolor: "#1c1c26",
+                    },
+                  }}
+                >
+                  {product && (
+                    <Box
+                      component="img"
+                      src={product.image}
+                      alt={item.name}
+                      sx={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: "10px",
+                        objectFit: "cover",
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography
+                      variant="body2"
+                      fontWeight={800}
+                      sx={{
+                        color: "white",
+                        fontSize: "0.85rem",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {item.name}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      fontWeight={700}
+                      sx={{ color: "#f0b429", fontSize: "0.78rem" }}
+                    >
+                      {formatPrice(item.price * item.quantity)}
+                    </Typography>
+                  </Box>
+
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.6,
+                      bgcolor: "#22222c",
+                      borderRadius: "10px",
+                      p: 0.3,
+                      border: "1px solid rgba(255,255,255,0.04)",
+                    }}
+                  >
+                    <IconButton
+                      size="small"
+                      onClick={() => updateQuantity(item.productId, -1)}
+                      sx={{
+                        color: "#aaa",
+                        p: 0.3,
+                        "&:hover": { color: "#ff5252" },
+                      }}
+                    >
+                      {item.quantity === 1 ? (
+                        <DeleteOutlineIcon sx={{ fontSize: 15 }} />
+                      ) : (
+                        <RemoveIcon sx={{ fontSize: 15 }} />
+                      )}
+                    </IconButton>
+
+                    <Typography
+                      variant="body2"
+                      fontWeight={800}
+                      sx={{ minWidth: 18, textAlign: "center", color: "white", fontSize: "0.82rem" }}
+                    >
+                      {item.quantity}
+                    </Typography>
+
+                    <IconButton
+                      size="small"
+                      onClick={() => updateQuantity(item.productId, 1)}
+                      sx={{
+                        color: "#f0b429",
+                        p: 0.3,
+                        "&:hover": { color: "#ffffff" },
+                      }}
+                    >
+                      <AddIcon sx={{ fontSize: 15 }} />
+                    </IconButton>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+        )}
+      </Box>
+
+      {/* ═══════ DESGLOSE FINANCIERO ═══════ */}
+      <Box sx={{ borderTop: "1px solid rgba(255,255,255,0.06)", pt: 2, mb: 1.5 }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
+          <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
+            Subtotal
+          </Typography>
+          <Typography variant="caption" fontWeight={700} sx={{ color: "white", fontSize: "0.82rem" }}>
+            {formatPrice(subtotal)}
+          </Typography>
+        </Box>
+
+        <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
+          <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
+            Impuesto INC / IVA (0%)
+          </Typography>
+          <Typography variant="caption" fontWeight={700} sx={{ color: "white", fontSize: "0.82rem" }}>
+            $ 0
+          </Typography>
+        </Box>
+
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: 0.8,
+          }}
+        >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
+              Propina Voluntaria (10%)
+            </Typography>
+            <Switch
+              size="small"
+              checked={includeTip}
+              onChange={(e) => setIncludeTip(e.target.checked)}
+              sx={{ transform: "scale(0.8)" }}
+            />
+          </Box>
+          <Typography
+            variant="caption"
+            fontWeight={700}
+            sx={{ color: includeTip ? "#69f0ae" : "#666", fontSize: "0.82rem" }}
+          >
+            +{formatPrice(tipAmount)}
+          </Typography>
+        </Box>
+
+        {discountPercent > 0 && (
+          <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
+            <Typography variant="caption" sx={{ color: "#ff5252", fontSize: "0.8rem" }}>
+              Descuento ({discountPercent}%)
+            </Typography>
+            <Typography variant="caption" fontWeight={700} sx={{ color: "#ff5252", fontSize: "0.82rem" }}>
+              -{formatPrice(discountAmount)}
+            </Typography>
+          </Box>
+        )}
+
+        <Box sx={{ my: 0.5, borderBottom: "1px solid rgba(255,255,255,0.06)" }} />
+
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            mt: 1,
+            mb: 1.5,
+          }}
+        >
+          <Typography
+            variant="body1"
+            fontWeight={800}
+            sx={{ color: "white", fontSize: "1.05rem" }}
+          >
+            Total:
+          </Typography>
+          <Typography
+            variant="h5"
+            fontWeight={900}
+            sx={{ color: "#ffffff", fontSize: "1.5rem", letterSpacing: 0.5 }}
+          >
+            {formatPrice(finalTotal)}
+          </Typography>
+        </Box>
+      </Box>
+
+      {/* ═══════ BOTÓN: APPLY DISCOUNT > ═══════ */}
+      <Button
+        fullWidth
+        variant="outlined"
+        onClick={() => setShowDiscountModal(true)}
+        endIcon={<ChevronRightIcon sx={{ fontSize: 16 }} />}
+        sx={{
+          bgcolor: "transparent",
+          borderColor: "rgba(255,255,255,0.12)",
+          color: discountPercent > 0 ? "#f0b429" : "#c4c4d0",
+          borderRadius: "24px",
+          textTransform: "none",
+          fontWeight: 700,
+          fontSize: "0.82rem",
+          py: 0.8,
+          mb: 2,
+          "&:hover": {
+            borderColor: "#f0b429",
+            color: "#f0b429",
+            bgcolor: "rgba(240,180,41,0.05)",
+          },
+        }}
+      >
+        {discountPercent > 0
+          ? `Descuento Aplicado: ${discountPercent}%`
+          : "Apply Discount >"}
+      </Button>
+
+      {/* ═══════ BOTONES FINALES: DOMICILIO, ENVIAR A MESA & COBRAR ═══════ */}
+      <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+        <Box sx={{ display: "flex", gap: 1 }}>
+          <Button
+            fullWidth
+            variant="outlined"
+            disabled={cart.length === 0}
+            onClick={() => {
+              if (cart.length === 0) {
+                setToastMessage("Agrega productos a la orden antes de tomar el domicilio.");
+                return;
+              }
+              if (isDrawer) setMobileCartDrawerOpen(false);
+              setShowDeliveryModal(true);
+            }}
+            startIcon={<DeliveryDiningIcon sx={{ fontSize: 18 }} />}
+            sx={{
+              borderColor: "#f0b429",
+              color: "#f0b429",
+              bgcolor: "rgba(240, 180, 41, 0.08)",
+              fontWeight: 800,
+              fontSize: "0.82rem",
+              py: 1.1,
+              borderRadius: "14px",
+              textTransform: "none",
+              "&:hover": {
+                bgcolor: "rgba(240, 180, 41, 0.18)",
+                borderColor: "#f0b429",
+              },
+              "&.Mui-disabled": {
+                borderColor: "rgba(255,255,255,0.06)",
+                color: "#444455",
+              },
+            }}
+          >
+            Domicilio
+          </Button>
+
+          <Button
+            fullWidth
+            variant="contained"
+            disabled={cart.length === 0}
+            onClick={() => {
+              if (isDrawer) setMobileCartDrawerOpen(false);
+              handleSendToTableClick();
+            }}
+            startIcon={<SendIcon sx={{ fontSize: 15 }} />}
+            sx={{
+              bgcolor: "#1e1e26",
+              color: "#ffffff",
+              border: "1px solid rgba(255,255,255,0.1)",
+              fontWeight: 800,
+              fontSize: "0.82rem",
+              py: 1.1,
+              borderRadius: "14px",
+              textTransform: "none",
+              boxShadow: "none",
+              "&:hover": {
+                bgcolor: "#282834",
+                borderColor: "#f0b429",
+              },
+              "&.Mui-disabled": {
+                bgcolor: "#14141a",
+                color: "#444455",
+                borderColor: "transparent",
+              },
+            }}
+          >
+            {selectedTable ? `A ${selectedTable.name}` : "Enviar a Mesa"}
+          </Button>
+        </Box>
+
+        <Button
+          fullWidth
+          variant="contained"
+          disabled={cart.length === 0}
+          onClick={() => {
+            if (isDrawer) setMobileCartDrawerOpen(false);
+            setShowPayment(true);
+          }}
+          startIcon={<PaymentsIcon sx={{ fontSize: 16 }} />}
+          sx={{
+            bgcolor: "#f0b429",
+            color: "#000000",
+            fontWeight: 900,
+            fontSize: "0.9rem",
+            py: 1.2,
+            borderRadius: "14px",
+            textTransform: "none",
+            letterSpacing: 0.5,
+            boxShadow: "0 4px 15px rgba(240,180,41,0.3)",
+            "&:hover": {
+              bgcolor: "#e5a93c",
+              boxShadow: "0 6px 20px rgba(240,180,41,0.45)",
+            },
+            "&.Mui-disabled": {
+              bgcolor: "#1e1e24",
+              color: "#444455",
+              boxShadow: "none",
+            },
+          }}
+        >
+          Cobrar en Mostrador
+        </Button>
+      </Box>
+    </>
+  );
+
   return (
     <Box
       sx={{
@@ -379,6 +837,24 @@ export default function POS({
 
           {/* Iconos a la derecha */}
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+            {/* Botón Carrito / Comanda en Móvil */}
+            <IconButton
+              size="small"
+              onClick={() => setMobileCartDrawerOpen(true)}
+              sx={{
+                display: { xs: "inline-flex", md: "none" },
+                bgcolor: cart.length > 0 ? "rgba(240, 180, 41, 0.18)" : "#17171e",
+                color: cart.length > 0 ? "#f0b429" : "#888899",
+                border: "1px solid rgba(240, 180, 41, 0.3)",
+                p: 0.8,
+                "&:hover": { color: "white", bgcolor: "#22222c" },
+              }}
+            >
+              <Badge badgeContent={cart.reduce((s, i) => s + i.quantity, 0)} color="warning">
+                <ShoppingCartIcon sx={{ fontSize: 19 }} />
+              </Badge>
+            </IconButton>
+
             <IconButton
               size="small"
               sx={{
@@ -633,7 +1109,7 @@ export default function POS({
                 xl: "repeat(2, 1fr)",
               },
               gap: 2,
-              pb: 3,
+              pb: { xs: 14, md: 3 },
             }}
           >
             {filteredProducts.map((product) => {
@@ -790,557 +1266,120 @@ export default function POS({
       </Box>
 
       {/* ═════════════════════════════════════════════════════════════════ */}
-      {/* 2. COLUMNA DERECHA: RESUMEN DE ORDEN (Estilo Exacto Order #123)   */}
+      {/* 2. COLUMNA DERECHA: RESUMEN DE ORDEN (Desktop & Tablet)         */}
       {/* ═════════════════════════════════════════════════════════════════ */}
       <Box
         sx={{
-          width: { xs: 320, md: 360, lg: 380 },
+          width: { md: 350, lg: 380 },
           bgcolor: "#121217",
           borderLeft: "1px solid rgba(255,255,255,0.06)",
-          display: "flex",
+          display: { xs: "none", md: "flex" },
           flexDirection: "column",
           p: 2.5,
           flexShrink: 0,
         }}
       >
-        {/* Cabecera de la Orden */}
-        <Box sx={{ mb: 2 }}>
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-            }}
-          >
-            <Box>
-              <Typography
-                variant="h6"
-                fontWeight={900}
-                sx={{ color: "white", fontSize: "1.2rem", letterSpacing: 0.3 }}
-              >
-                Order #{selectedTable ? selectedTable.id : "123"}
-              </Typography>
-              <Typography
-                variant="caption"
-                sx={{ color: "#777788", fontWeight: 600, display: "block" }}
-              >
-                Order Details
-              </Typography>
-              <Typography variant="caption" sx={{ color: "#f0b429", fontWeight: 700 }}>
-                por {currentUser.name} • {selectedTable ? selectedTable.name : "Mostrador"}
-              </Typography>
-            </Box>
+        {renderOrderPanel(false)}
+      </Box>
 
-            {cart.length > 0 && (
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <Tooltip title="Imprimir / Ver Pre-Cuenta o Ticket">
-                  <IconButton
-                    size="small"
-                    onClick={handlePreviewReceipt}
-                    sx={{
-                      color: "#f0b429",
-                      bgcolor: "rgba(240,180,41,0.12)",
-                      border: "1px solid rgba(240,180,41,0.3)",
-                      p: 0.5,
-                      "&:hover": { bgcolor: "rgba(240,180,41,0.25)" },
-                    }}
-                  >
-                    <ReceiptLongIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Tooltip>
-                <Button
-                  size="small"
-                  onClick={clearCart}
-                  sx={{
-                    color: "#ff5252",
-                    fontSize: "0.72rem",
-                    textTransform: "none",
-                    fontWeight: 700,
-                    p: 0.2,
-                    "&:hover": { bgcolor: "transparent", color: "#ff1744" },
-                  }}
-                >
-                  Clear All
-                </Button>
-              </Box>
-            )}
-          </Box>
-        </Box>
-
-        {/* ═══════ LISTA DE ITEMS EN LA COMANDA ═══════ */}
+      {/* ═════════════════════════════════════════════════════════════════ */}
+      {/* 3. BARRA FLOTANTE INFERIOR EN MÓVIL (Toca para ver Comanda)      */}
+      {/* ═════════════════════════════════════════════════════════════════ */}
+      {cart.length > 0 && (
         <Box
           sx={{
-            flex: 1,
-            overflowY: "auto",
-            pr: 0.5,
-            mb: 2,
-            "&::-webkit-scrollbar": { width: 4 },
-            "&::-webkit-scrollbar-thumb": {
-              bgcolor: "rgba(255,255,255,0.08)",
-              borderRadius: 2,
-            },
-          }}
-        >
-          {cart.length === 0 ? (
-            <Box
-              sx={{
-                py: 6,
-                textAlign: "center",
-                color: "#555566",
-                border: "1px dashed rgba(255,255,255,0.06)",
-                borderRadius: "16px",
-                my: 2,
-                p: 3,
-              }}
-            >
-              <Typography variant="body2" sx={{ color: "#777788", fontWeight: 600, mb: 0.5 }}>
-                No hay productos en la orden
-              </Typography>
-              <Typography variant="caption" sx={{ color: "#555566" }}>
-                Toca cualquier plato para agregarlo
-              </Typography>
-            </Box>
-          ) : (
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-              {cart.map((item) => (
-                <Box
-                  key={item.productId}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    py: 0.6,
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                  }}
-                >
-                  {/* Nombre */}
-                  <Box sx={{ flex: 1, minWidth: 0, pr: 1 }}>
-                    <Typography
-                      variant="body2"
-                      fontWeight={700}
-                      sx={{
-                        color: "#ffffff",
-                        fontSize: "0.85rem",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {item.name}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      sx={{ color: "#777788", fontSize: "0.72rem" }}
-                    >
-                      {formatPrice(item.price)}
-                    </Typography>
-                  </Box>
-
-                  {/* Cápsula de Cantidad [ -  1  + ] */}
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      bgcolor: "#1a1a22",
-                      border: "1px solid rgba(255,255,255,0.06)",
-                      borderRadius: "18px",
-                      px: 0.6,
-                      py: 0.2,
-                      mr: 1.5,
-                    }}
-                  >
-                    <IconButton
-                      size="small"
-                      onClick={() => updateQuantity(item.productId, -1)}
-                      sx={{
-                        color: "#888899",
-                        p: 0.2,
-                        "&:hover": { color: "#ffffff" },
-                      }}
-                    >
-                      <RemoveIcon sx={{ fontSize: 13 }} />
-                    </IconButton>
-
-                    <Typography
-                      sx={{
-                        color: "white",
-                        fontWeight: 800,
-                        fontSize: "0.8rem",
-                        px: 1,
-                        minWidth: 20,
-                        textAlign: "center",
-                      }}
-                    >
-                      {item.quantity}
-                    </Typography>
-
-                    <IconButton
-                      size="small"
-                      onClick={() => updateQuantity(item.productId, 1)}
-                      sx={{
-                        color: "#888899",
-                        p: 0.2,
-                        "&:hover": { color: "#f0b429" },
-                      }}
-                    >
-                      <AddIcon sx={{ fontSize: 13 }} />
-                    </IconButton>
-                  </Box>
-
-                  {/* Valor Total del Item */}
-                  <Typography
-                    variant="body2"
-                    fontWeight={800}
-                    sx={{
-                      color: "#ffffff",
-                      fontSize: "0.88rem",
-                      minWidth: 70,
-                      textAlign: "right",
-                    }}
-                  >
-                    {formatPrice(item.price * item.quantity)}
-                  </Typography>
-
-                  {/* Borrar item */}
-                  <IconButton
-                    size="small"
-                    onClick={() => removeFromCart(item.productId)}
-                    sx={{
-                      color: "#444455",
-                      p: 0.3,
-                      ml: 0.5,
-                      "&:hover": { color: "#ff5252" },
-                    }}
-                  >
-                    <DeleteOutlineIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Box>
-              ))}
-            </Box>
-          )}
-        </Box>
-
-        {/* ═══════ SELECTOR DE MESA / COMENSALES (Flat Fee Row) ═══════ */}
-        <Box
-          sx={{
-            bgcolor: "#181820",
-            border: "1px solid rgba(255,255,255,0.06)",
-            borderRadius: "14px",
-            p: 1.2,
-            px: 1.8,
-            display: "flex",
+            display: { xs: "flex", md: "none" },
+            position: "fixed",
+            bottom: { xs: 68, sm: 72 },
+            left: 12,
+            right: 12,
+            bgcolor: "#f0b429",
+            color: "#000000",
+            borderRadius: "16px",
+            p: 1.5,
             alignItems: "center",
             justifyContent: "space-between",
-            mb: 2,
+            boxShadow: "0 8px 25px rgba(0,0,0,0.6)",
+            zIndex: 1100,
+            cursor: "pointer",
           }}
+          onClick={() => setMobileCartDrawerOpen(true)}
         >
-          {/* Botón para cambiar mesa */}
-          <Box
-            onClick={() => setShowTableModal(true)}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              cursor: "pointer",
-              "&:hover": { opacity: 0.8 },
-            }}
-          >
-            <TableRestaurantIcon sx={{ fontSize: 18, color: "#f0b429" }} />
-            <Typography variant="body2" fontWeight={700} color="white">
-              {selectedTable ? selectedTable.name : "Mostrador / Mesa"}
-            </Typography>
-          </Box>
-
-          {/* Stepper de comensales [ 👤 - 4 + ] */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              bgcolor: "#111116",
-              borderRadius: "16px",
-              px: 0.8,
-              py: 0.2,
-              border: "1px solid rgba(255,255,255,0.06)",
-            }}
-          >
-            <PersonIcon sx={{ fontSize: 14, color: "#777788", mr: 0.5 }} />
-            <IconButton
-              size="small"
-              onClick={() => setGuestsCount((g) => Math.max(1, g - 1))}
-              sx={{ color: "#777788", p: 0.2 }}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+            <Badge
+              badgeContent={cart.reduce((s, i) => s + i.quantity, 0)}
+              sx={{ "& .MuiBadge-badge": { bgcolor: "#000", color: "#fff", fontWeight: 800 } }}
             >
-              <RemoveIcon sx={{ fontSize: 12 }} />
-            </IconButton>
-            <Typography
-              sx={{
-                color: "white",
-                fontWeight: 800,
-                fontSize: "0.78rem",
-                px: 0.8,
-                minWidth: 16,
-                textAlign: "center",
-              }}
-            >
-              {guestsCount}
-            </Typography>
-            <IconButton
-              size="small"
-              onClick={() => setGuestsCount((g) => g + 1)}
-              sx={{ color: "#777788", p: 0.2 }}
-            >
-              <AddIcon sx={{ fontSize: 12 }} />
-            </IconButton>
-          </Box>
-        </Box>
-
-        {/* ═══════ DESGLOSE FINANCIERO (Subtotal, Propina, Total) ═══════ */}
-        <Box
-          sx={{
-            pt: 1.5,
-            borderTop: "1px solid rgba(255,255,255,0.06)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 0.8,
-            mb: 2,
-          }}
-        >
-          {/* Subtotal */}
-          <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-            <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
-              Subtotal
-            </Typography>
-            <Typography variant="caption" fontWeight={700} sx={{ color: "white", fontSize: "0.82rem" }}>
-              {formatPrice(subtotal)}
-            </Typography>
-          </Box>
-
-          {/* IVA */}
-          <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-            <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
-              IVA (0%)
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#666677", fontSize: "0.82rem" }}>
-              Incluido
-            </Typography>
-          </Box>
-
-          {/* Propina voluntaria 10% */}
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <Box
-              onClick={() => setIncludeTip((prev) => !prev)}
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: 0.6,
-                cursor: "pointer",
-              }}
-            >
-              <Typography
-                variant="caption"
-                sx={{
-                  color: includeTip ? "#f0b429" : "#888899",
-                  fontSize: "0.8rem",
-                  fontWeight: includeTip ? 700 : 500,
-                }}
-              >
-                Servicio / Propina (10%)
+              <ShoppingCartIcon sx={{ fontSize: 24, color: "#000" }} />
+            </Badge>
+            <Box>
+              <Typography variant="body2" sx={{ fontWeight: 900, lineHeight: 1.1 }}>
+                {cart.reduce((s, i) => s + i.quantity, 0)}{" "}
+                {cart.reduce((s, i) => s + i.quantity, 0) === 1 ? "producto" : "productos"}
               </Typography>
-              <Chip
-                size="small"
-                label={includeTip ? "ON" : "OFF"}
-                sx={{
-                  height: 16,
-                  fontSize: "0.6rem",
-                  fontWeight: 800,
-                  bgcolor: includeTip ? "rgba(240,180,41,0.2)" : "rgba(255,255,255,0.05)",
-                  color: includeTip ? "#f0b429" : "#777",
-                }}
-              />
-            </Box>
-            <Typography
-              variant="caption"
-              fontWeight={700}
-              sx={{ color: includeTip ? "#f0b429" : "#666677", fontSize: "0.82rem" }}
-            >
-              {includeTip ? `+${formatPrice(tipAmount)}` : "$ 0"}
-            </Typography>
-          </Box>
-
-          {/* Descuento si aplica */}
-          {discountPercent > 0 && (
-            <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-              <Typography variant="caption" sx={{ color: "#ff5252", fontSize: "0.8rem" }}>
-                Descuento ({discountPercent}%)
-              </Typography>
-              <Typography variant="caption" fontWeight={700} sx={{ color: "#ff5252", fontSize: "0.82rem" }}>
-                -{formatPrice(discountAmount)}
+              <Typography variant="caption" sx={{ fontWeight: 700, opacity: 0.85 }}>
+                {selectedTable ? selectedTable.name : "Mostrador"}
               </Typography>
             </Box>
-          )}
-
-          <Box sx={{ my: 0.5, borderBottom: "1px solid rgba(255,255,255,0.06)" }} />
-
-          {/* Total Grande */}
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "baseline",
-            }}
-          >
-            <Typography
-              variant="body1"
-              fontWeight={800}
-              sx={{ color: "white", fontSize: "1.05rem" }}
-            >
-              Total:
-            </Typography>
-            <Typography
-              variant="h5"
-              fontWeight={900}
-              sx={{ color: "#ffffff", fontSize: "1.5rem", letterSpacing: 0.5 }}
-            >
+          </Box>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 900 }}>
               {formatPrice(finalTotal)}
             </Typography>
-          </Box>
-        </Box>
-
-        {/* ═══════ BOTÓN: APPLY DISCOUNT > ═══════ */}
-        <Button
-          fullWidth
-          variant="outlined"
-          onClick={() => setShowDiscountModal(true)}
-          endIcon={<ChevronRightIcon sx={{ fontSize: 16 }} />}
-          sx={{
-            bgcolor: "transparent",
-            borderColor: "rgba(255,255,255,0.12)",
-            color: discountPercent > 0 ? "#f0b429" : "#c4c4d0",
-            borderRadius: "24px",
-            textTransform: "none",
-            fontWeight: 700,
-            fontSize: "0.82rem",
-            py: 0.8,
-            mb: 2,
-            "&:hover": {
-              borderColor: "#f0b429",
-              color: "#f0b429",
-              bgcolor: "rgba(240,180,41,0.05)",
-            },
-          }}
-        >
-          {discountPercent > 0
-            ? `Descuento Aplicado: ${discountPercent}%`
-            : "Apply Discount >"}
-        </Button>
-
-        {/* ═══════ BOTONES FINALES: DOMICILIO, ENVIAR A MESA & COBRAR ═══════ */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          <Box sx={{ display: "flex", gap: 1 }}>
-            {/* DOMICILIO */}
             <Button
-              fullWidth
-              variant="outlined"
-              disabled={cart.length === 0}
-              onClick={() => {
-                if (cart.length === 0) {
-                  setToastMessage("Agrega productos a la orden antes de tomar el domicilio.");
-                  return;
-                }
-                setShowDeliveryModal(true);
-              }}
-              startIcon={<DeliveryDiningIcon sx={{ fontSize: 18 }} />}
-              sx={{
-                borderColor: "#f0b429",
-                color: "#f0b429",
-                bgcolor: "rgba(240, 180, 41, 0.08)",
-                fontWeight: 800,
-                fontSize: "0.82rem",
-                py: 1.1,
-                borderRadius: "14px",
-                textTransform: "none",
-                "&:hover": {
-                  bgcolor: "rgba(240, 180, 41, 0.18)",
-                  borderColor: "#f0b429",
-                },
-                "&.Mui-disabled": {
-                  borderColor: "rgba(255,255,255,0.06)",
-                  color: "#444455",
-                },
-              }}
-            >
-              Domicilio
-            </Button>
-
-            {/* ENVIAR A MESA */}
-            <Button
-              fullWidth
+              size="small"
               variant="contained"
-              disabled={cart.length === 0}
-              onClick={handleSendToTableClick}
-              startIcon={<SendIcon sx={{ fontSize: 15 }} />}
               sx={{
-                bgcolor: "#1e1e26",
-                color: "#ffffff",
-                border: "1px solid rgba(255,255,255,0.1)",
-                fontWeight: 800,
-                fontSize: "0.82rem",
-                py: 1.1,
-                borderRadius: "14px",
+                bgcolor: "#000000",
+                color: "#f0b429",
+                fontWeight: 900,
+                borderRadius: "10px",
                 textTransform: "none",
-                boxShadow: "none",
-                "&:hover": {
-                  bgcolor: "#282834",
-                  borderColor: "#f0b429",
-                },
-                "&.Mui-disabled": {
-                  bgcolor: "#14141a",
-                  color: "#444455",
-                  borderColor: "transparent",
-                },
+                fontSize: "0.8rem",
+                px: 1.5,
+                py: 0.5,
+                "&:hover": { bgcolor: "#1a1a24", color: "#ffffff" },
               }}
             >
-              {selectedTable ? `A ${selectedTable.name}` : "Enviar a Mesa"}
+              Ver Comanda
             </Button>
           </Box>
-
-          {/* COBRAR */}
-          <Button
-            fullWidth
-            variant="contained"
-            disabled={cart.length === 0}
-            onClick={() => setShowPayment(true)}
-            startIcon={<PaymentsIcon sx={{ fontSize: 16 }} />}
-            sx={{
-              bgcolor: "#f0b429",
-              color: "#000000",
-              fontWeight: 900,
-              fontSize: "0.9rem",
-              py: 1.2,
-              borderRadius: "14px",
-              textTransform: "none",
-              letterSpacing: 0.5,
-              boxShadow: "0 4px 15px rgba(240,180,41,0.3)",
-              "&:hover": {
-                bgcolor: "#e5a93c",
-                boxShadow: "0 6px 20px rgba(240,180,41,0.45)",
-              },
-              "&.Mui-disabled": {
-                bgcolor: "#1e1e24",
-                color: "#444455",
-                boxShadow: "none",
-              },
-            }}
-          >
-            Cobrar en Mostrador
-          </Button>
         </Box>
-      </Box>
+      )}
+
+      {/* ═════════════════════════════════════════════════════════════════ */}
+      {/* 4. DRAWER INFERIOR / MODAL PARA COMANDA EN MÓVIL                */}
+      {/* ═════════════════════════════════════════════════════════════════ */}
+      <Drawer
+        anchor="bottom"
+        open={mobileCartDrawerOpen}
+        onClose={() => setMobileCartDrawerOpen(false)}
+        PaperProps={{
+          sx: {
+            bgcolor: "#121217",
+            color: "white",
+            borderTopLeftRadius: "24px",
+            borderTopRightRadius: "24px",
+            maxHeight: "88vh",
+            p: 2.5,
+            borderTop: "2px solid rgba(240, 180, 41, 0.4)",
+            display: "flex",
+            flexDirection: "column",
+          },
+        }}
+      >
+        <Box
+          sx={{
+            width: 40,
+            height: 4,
+            bgcolor: "rgba(255,255,255,0.2)",
+            borderRadius: 2,
+            mx: "auto",
+            mb: 2,
+          }}
+        />
+        {renderOrderPanel(true)}
+      </Drawer>
 
       {/* ═══════ MODAL SELECCIONAR MESA (SALÓN PRINCIPAL) ═══════ */}
       <Dialog

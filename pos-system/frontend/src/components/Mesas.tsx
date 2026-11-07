@@ -710,7 +710,7 @@ export default function Mesas({
       <Box
         sx={{
           position: "sticky",
-          bottom: 12,
+          bottom: { xs: 68, md: 12 },
           left: 0,
           right: 0,
           bgcolor: "#14141c",

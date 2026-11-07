@@ -478,7 +478,7 @@ export default function Payment({
                     </Box>
 
                     {/* Fila 1: Tipo y Número de Documento */}
-                    <Box sx={{ display: "flex", gap: 1.2, mb: 1.5 }}>
+                    <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1.2, mb: 1.5 }}>
                       <TextField
                         select
                         size="small"
@@ -486,7 +486,7 @@ export default function Payment({
                         value={docType}
                         onChange={(e) => setDocType(e.target.value as any)}
                         sx={{
-                          width: 120,
+                          width: { xs: "100%", sm: 130 },
                           bgcolor: "#111116",
                           borderRadius: "10px",
                           select: { color: "white" },
@@ -534,7 +534,7 @@ export default function Payment({
                     />
 
                     {/* Fila 3: Email y Celular */}
-                    <Box sx={{ display: "flex", gap: 1.2, mb: 1.5 }}>
+                    <Box sx={{ display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1.2, mb: 1.5 }}>
                       <TextField
                         fullWidth
                         size="small"
@@ -558,7 +558,7 @@ export default function Payment({
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         sx={{
-                          width: 140,
+                          width: { xs: "100%", sm: 150 },
                           bgcolor: "#111116",
                           borderRadius: "10px",
                           input: { color: "white" },
@@ -591,7 +591,7 @@ export default function Payment({
                 Selecciona el medio de pago:
               </Typography>
 
-              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1.2, mb: 2.5 }}>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(3, 1fr)" }, gap: 1.2, mb: 2.5 }}>
                 {/* Efectivo */}
                 <Box
                   onClick={() => setMethod("efectivo")}

@@ -341,9 +341,10 @@ export default function Ventas({
           bgcolor: "#141419",
           borderRadius: "18px",
           border: "1px solid rgba(255,255,255,0.06)",
-          overflow: "hidden",
+          overflowX: "auto",
         }}
       >
+        <Box sx={{ minWidth: 860 }}>
         {/* Cabecera de la tabla */}
         <Box
           sx={{
@@ -543,6 +544,7 @@ export default function Ventas({
             );
           })
         )}
+        </Box>
       </Box>
 
       {/* ═══════ DIALOG DETALLE FACTURA ═══════ */}
