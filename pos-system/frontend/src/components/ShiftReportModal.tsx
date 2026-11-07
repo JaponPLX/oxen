@@ -16,6 +16,7 @@ import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import CloseIcon from "@mui/icons-material/Close";
 import jsPDF from "jspdf";
 import { formatPrice } from "../data/menu";
+import { APP_CONFIG } from "../config/env";
 
 export interface ShiftReportData {
   reportId: string;

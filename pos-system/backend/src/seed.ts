@@ -6,16 +6,25 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const AppDataSource = new DataSource({
-  type: 'postgres',
-  host: process.env.DB_HOST || 'db',
-  port: Number(process.env.DB_PORT) || 5432,
-  username: process.env.DB_USER || 'pos',
-  password: process.env.DB_PASSWORD || 'pospwd',
-  database: process.env.DB_NAME || 'posdb',
-  entities: [Dish],
-  synchronize: true,
-});
+const AppDataSource = new DataSource(
+  process.env.DATABASE_URL
+    ? {
+        type: 'postgres',
+        url: process.env.DATABASE_URL,
+        entities: [Dish],
+        synchronize: true,
+      }
+    : {
+        type: 'postgres',
+        host: process.env.DB_HOST || 'db',
+        port: Number(process.env.DB_PORT) || 5432,
+        username: process.env.DB_USER || 'pos',
+        password: process.env.DB_PASSWORD || 'pospwd',
+        database: process.env.DB_NAME || 'posdb',
+        entities: [Dish],
+        synchronize: true,
+      }
+);
 
 const dishes: Partial<Dish>[] = [
   // Burgers

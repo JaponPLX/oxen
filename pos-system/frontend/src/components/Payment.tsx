@@ -41,6 +41,7 @@ import {
   DianInvoiceData,
 } from "../data/store";
 import { formatPrice } from "../data/menu";
+import { APP_CONFIG } from "../config/env";
 import ReceiptModal, { ReceiptData } from "./ReceiptModal";
 
 interface PaymentProps {
@@ -128,7 +129,7 @@ export default function Payment({
 
       const dianInvoiceNum = generateDianInvoiceNumber();
       const cufe = generateCUFE(dianInvoiceNum, nowIso, total, finalDocNum);
-      const qrCodeUrl = `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${cufe}`;
+      const qrCodeUrl = `${APP_CONFIG.dianCatalogUrl}${cufe}`;
 
       setDianStepText("✅ DIAN Respuesta 200: Factura Electrónica Validada con Éxito");
       await new Promise((r) => setTimeout(r, 500));

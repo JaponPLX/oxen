@@ -52,24 +52,43 @@ Sistema integral de Punto de Venta (POS), Facturación Electrónica DIAN (UBL 2.
 
 ### Requisitos
 * Node.js v18+ y npm
-* Docker (opcional para levantar backend y base de datos)
+* Docker & Docker Compose (recomendado para producción o entorno completo)
 
-### Ejecución Frontend
+### 🐳 Opción 1: Despliegue con Docker Compose (Recomendado)
+Puedes iniciar la base de datos PostgreSQL, la API y la interfaz web con un solo comando desde la raíz del proyecto:
 ```bash
-cd pos-system/frontend
-npm install
-npm run dev
-```
-La aplicación web se ejecutará en: `http://localhost:3000`
+# 1. Clonar el repositorio y copiar variables de entorno
+cp .env.example .env
 
-### Ejecución con Docker Compose
-```bash
-cd pos-system
+# 2. Levantar los 3 contenedores (DB + Backend + Frontend Nginx SPA)
 docker compose up --build
 ```
-* **Frontend:** `http://localhost:3000`
-* **API Backend:** `http://localhost:8080/api`
-* **PostgreSQL:** `localhost:5432`
+* **Frontend Web (Nginx SPA + Reverse Proxy):** `http://localhost:3000`
+* **API Backend REST:** `http://localhost:8080/api`
+* **Base de Datos PostgreSQL:** `localhost:5432`
+
+### 💻 Opción 2: Ejecución Local en Desarrollo (Sin Docker)
+```bash
+# Frontend
+cd pos-system/frontend
+npm install
+npm run dev # Ejecuta en http://localhost:3000
+
+# Backend (en otra terminal)
+cd pos-system/backend
+npm install
+npm run dev # Ejecuta en http://localhost:8080
+```
+
+---
+
+## ⚙️ Variables de Entorno y Rutas Dinámicas
+El sistema está diseñado sin rutas absolutas ni fijas (hardcodeadas), adaptándose dinámicamente a cualquier IP, puerto o máquina:
+* **`VITE_API_URL`**: URL de la API (por defecto `/api` relativo para Nginx en Docker, o mediante proxy de Vite en desarrollo local).
+* **`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`**: Credenciales de base de datos dinámicas.
+* **`DATABASE_URL`**: Conexión directa a servicios en la nube (Railway, Render, Supabase).
+* **`PORT` / `WEB_PORT` / `DB_PORT`**: Puertos dinámicos configurables en el archivo `.env`.
+* **SPA Fallback:** Configuración de `nginx.conf` para enrutamiento limpio y sin errores 404 al recargar cualquier sección.
 
 ---
 

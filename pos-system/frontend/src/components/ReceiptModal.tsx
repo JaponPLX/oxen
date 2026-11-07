@@ -21,6 +21,7 @@ import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import jsPDF from "jspdf";
 import { OrderItem, CustomerDianData } from "../data/store";
 import { formatPrice } from "../data/menu";
+import { APP_CONFIG } from "../config/env";
 
 export interface ReceiptData {
   orderId: string;
@@ -424,10 +425,7 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
 
   const handleOpenDianCatalog = () => {
     if (data.cufe) {
-      window.open(
-        `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${data.cufe}`,
-        "_blank"
-      );
+      window.open(`${APP_CONFIG.dianCatalogUrl}${data.cufe}`, "_blank");
     }
   };
 

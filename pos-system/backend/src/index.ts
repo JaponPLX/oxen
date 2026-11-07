@@ -10,19 +10,29 @@ import { Dish } from './entity/Dish';
 dotenv.config();
 
 const app = express();
-app.use(cors());
+const corsOrigin = process.env.CORS_ORIGIN || '*';
+app.use(cors({ origin: corsOrigin === '*' ? true : corsOrigin }));
 app.use(express.json());
 
-const AppDataSource = new DataSource({
-  type: 'postgres',
-  host: process.env.DB_HOST || 'db',
-  port: Number(process.env.DB_PORT) || 5432,
-  username: process.env.DB_USER || 'pos',
-  password: process.env.DB_PASSWORD || 'pospwd',
-  database: process.env.DB_NAME || 'posdb',
-  entities: [Dish],
-  synchronize: true, // for dev only
-});
+const AppDataSource = new DataSource(
+  process.env.DATABASE_URL
+    ? {
+        type: 'postgres',
+        url: process.env.DATABASE_URL,
+        entities: [Dish],
+        synchronize: process.env.NODE_ENV !== 'production',
+      }
+    : {
+        type: 'postgres',
+        host: process.env.DB_HOST || 'db',
+        port: Number(process.env.DB_PORT) || 5432,
+        username: process.env.DB_USER || 'pos',
+        password: process.env.DB_PASSWORD || 'pospwd',
+        database: process.env.DB_NAME || 'posdb',
+        entities: [Dish],
+        synchronize: process.env.NODE_ENV !== 'production',
+      }
+);
 
 AppDataSource.initialize()
   .then(() => console.log('🔌 Database connected'))
@@ -77,8 +87,9 @@ app.post('/api/auth/login', async (req, res) => {
   res.json({ token });
 });
 
-const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => {
-  console.log(`🚀 Server listening on http://localhost:${PORT}`);
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = process.env.HOST || '0.0.0.0';
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 Server listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
 });
 

@@ -1,34 +1,59 @@
 version: "3.9"
+
 services:
   db:
-    image: postgres:16
+    image: postgres:16-alpine
+    container_name: oxen_db
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: pos
-      POSTGRES_PASSWORD: pospwd
-      POSTGRES_DB: posdb
+      POSTGRES_USER: ${POSTGRES_USER:-pos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pospwd}
+      POSTGRES_DB: ${POSTGRES_DB:-posdb}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pos} -d ${POSTGRES_DB:-posdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   api:
-    build: ./backend
-    env_file:
-      - .env
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: oxen_api
+    restart: unless-stopped
+    environment:
+      PORT: ${PORT:-8080}
+      HOST: 0.0.0.0
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-pos}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pospwd}
+      DB_NAME: ${POSTGRES_DB:-posdb}
+      JWT_SECRET: ${JWT_SECRET:-oxen_super_secret_jwt_key_2026}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_XXXXXXXXXXXXXXXX}
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+    container_name: oxen_web
+    restart: unless-stopped
     ports:
-      - "3000:80"
-    environment:
-      - VITE_API_URL=http://localhost:8080/api
+      - "${WEB_PORT:-3000}:80"
     depends_on:
       - api
 
 volumes:
   db_data:
-

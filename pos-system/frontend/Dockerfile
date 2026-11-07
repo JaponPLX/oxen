@@ -4,21 +4,26 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
 
-# Install dependencies (package-lock if present)
+# Argumentos de construcción configurables
+ARG VITE_API_URL=/api
+ENV VITE_API_URL=$VITE_API_URL
+
+# Instalar dependencias
 COPY package.json package-lock.json* ./
 RUN npm install
 
-# Copy source files and build
+# Copiar código fuente y compilar bundle
 COPY . .
 RUN npm run build
 
 # ---------- Production stage ----------
 FROM nginx:alpine
+# Copiar bundle compilado al directorio web de Nginx
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# Expose standard HTTP port
-EXPOSE 80
+# Copiar configuración personalizada de Nginx con soporte SPA y proxy inverso
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Use Nginx default command (runs nginx in foreground)
-CMD ["nginx", "-g", "daemon off;" ]
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
 
