@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>POS - Restaurante Oxen</title>
+    <style>
+      @media print {
+        @page {
+          size: 80mm auto;
+          margin: 0;
+        }
+        html, body {
+          background: #ffffff !important;
+          color: #000000 !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          width: 80mm !important;
+          min-width: 80mm !important;
+        }
+        /* Oculta la app de fondo completa, botones, encabezados y fondos oscuros de diálogo */
+        #root,
+        header,
+        nav,
+        aside,
+        .MuiBackdrop-root,
+        .MuiDialogActions-root,
+        .MuiSnackbar-root,
+        .MuiPopover-root,
+        button {
+          display: none !important;
+        }
+        /* Ocultar diálogos que no contengan recibos ni reportes */
+        .MuiDialog-root:not(:has(#oxen-printable-receipt)):not(:has(#oxen-printable-shift-report)) {
+          display: none !important;
+        }
+        .MuiDialog-root:has(#oxen-printable-receipt),
+        .MuiDialog-root:has(#oxen-printable-shift-report) {
+          position: static !important;
+          display: block !important;
+          margin: 0 !important;
+          padding: 0 !important;
+        }
+        .MuiDialog-container {
+          display: block !important;
+          position: static !important;
+          height: auto !important;
+          transform: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
+        }
+        .MuiPaper-root {
+          background: #ffffff !important;
+          box-shadow: none !important;
+          border: none !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          max-width: 80mm !important;
+          width: 80mm !important;
+          transform: none !important;
+        }
+        .MuiDialogContent-root {
+          padding: 0 !important;
+          margin: 0 !important;
+          background: #ffffff !important;
+        }
+        #oxen-printable-receipt,
+        #oxen-printable-shift-report {
+          display: block !important;
+          visibility: visible !important;
+          position: static !important;
+          width: 76mm !important;
+          margin: 0 auto !important;
+          padding: 2mm 3mm !important;
+          background: #ffffff !important;
+          color: #000000 !important;
+          box-shadow: none !important;
+          border: none !important;
+          border-radius: 0 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
