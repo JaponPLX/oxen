@@ -5,6 +5,8 @@ import { DataSource } from 'typeorm';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
+import path from 'path';
+import fs from 'fs';
 import { Dish } from './entity/Dish';
 
 dotenv.config();
@@ -34,9 +36,13 @@ const AppDataSource = new DataSource(
       }
 );
 
-AppDataSource.initialize()
-  .then(() => console.log('🔌 Database connected'))
-  .catch((err) => console.error('❌ DB init error', err));
+if (process.env.DATABASE_URL || process.env.DB_HOST) {
+  AppDataSource.initialize()
+    .then(() => console.log('🔌 Database connected successfully'))
+    .catch((err) => console.warn('⚠️ Database connection warning (running in standalone mode):', err.message));
+} else {
+  console.log('ℹ️ No database configured. Running backend in standalone mode.');
+}
 
 // Simple health check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -86,6 +92,33 @@ app.post('/api/auth/login', async (req, res) => {
   const token = jwt.sign({ username }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
   res.json({ token });
 });
+
+// Servir frontend compilado (Single Page Application)
+const candidateStaticPaths = [
+  path.resolve(__dirname, '../frontend-dist'),
+  path.resolve(__dirname, '../../frontend/dist'),
+  path.resolve(process.cwd(), 'frontend-dist'),
+  path.resolve(process.cwd(), 'pos-system/frontend/dist'),
+];
+
+let publicStaticPath: string | null = null;
+for (const p of candidateStaticPaths) {
+  if (fs.existsSync(p)) {
+    publicStaticPath = p;
+    break;
+  }
+}
+
+if (publicStaticPath) {
+  console.log(`📂 Servidor web activo para frontend desde: ${publicStaticPath}`);
+  app.use(express.static(publicStaticPath));
+  app.get('*', (req: Request, res: Response, next) => {
+    if (req.path.startsWith('/api')) {
+      return next();
+    }
+    res.sendFile(path.join(publicStaticPath!, 'index.html'));
+  });
+}
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
