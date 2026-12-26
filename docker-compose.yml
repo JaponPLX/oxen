@@ -48,6 +48,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_SYNC_SALES: ${VITE_SYNC_SALES:-true}
     container_name: oxen_web
     restart: unless-stopped
     ports:

@@ -1,5 +1,6 @@
 // src/data/store.ts
 // Gestión integral de órdenes, mesas, devoluciones, roles y movimiento de caja estilo VectorPOS
+import { queueSale } from "./salesSync.ts";
 
 export type UserRole = "admin" | "mesero";
 
@@ -137,6 +138,8 @@ export interface DianInvoiceData {
 
 export interface Order {
   id: string;
+  /** Identificador único en la base de datos. `id` es el número corto del recibo y puede repetirse otro día. */
+  uid?: string;
   items: OrderItem[];
   total: number;
   paymentMethod: PaymentMethod;
@@ -214,6 +217,26 @@ const CURRENT_USER_KEY = "oxen-current-user";
 const CLOSINGS_STORAGE_KEY = "oxen-cash-closings";
 const INITIAL_CASH_KEY = "oxen-initial-cash";
 const EXPENSES_STORAGE_KEY = "oxen-expenses";
+
+/** Hora en que empieza un nuevo día de trabajo: una venta a la 1 a. m. pertenece a la noche anterior. */
+const DAY_STARTS_AT_HOUR = 4;
+
+/** Día de trabajo en hora local. toISOString() usa UTC, y en Colombia cambia de día a las 7 p. m. */
+export function getBusinessDate(now: Date = new Date()): string {
+  const d = new Date(now);
+  d.setHours(d.getHours() - DAY_STARTS_AT_HOUR);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** UUID v4. No usa crypto.randomUUID() porque solo existe en HTTPS y en localhost. */
+function generateUid(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
 
 export function generateOrderId(): string {
   const now = new Date();
@@ -463,9 +486,31 @@ export function updateDeliveryStatus(
     }
   } else if (status === "entregado") {
     order.deliveredAt = new Date().toISOString();
+    if (!order.orderRefId) {
+      order.orderRefId = registerDeliverySale(order).id;
+    }
   }
   localStorage.setItem(DELIVERIES_KEY, JSON.stringify(orders));
   return order;
+}
+
+/** Un domicilio entregado es una venta: sin esto su dinero no aparece en el cierre de caja. */
+function registerDeliverySale(delivery: DeliveryOrder): Order {
+  const sale: Order = {
+    id: generateOrderId(),
+    items: delivery.items,
+    total: delivery.total,
+    // Si no se eligió medio de pago, se cobró en la puerta.
+    paymentMethod: delivery.paymentMethod === "pendiente" ? "efectivo" : delivery.paymentMethod,
+    amountPaid: delivery.total,
+    change: 0,
+    timestamp: new Date().toISOString(),
+    tableName: `Domicilio ${delivery.deliveryNumber || delivery.orderNumber}`,
+    status: "completed",
+    soldBy: delivery.soldBy || getCurrentUser().name,
+  };
+  saveOrder(sale);
+  return sale;
 }
 
 export function generateDeliveryOrderNumber(): string {
@@ -491,7 +536,7 @@ export function setInitialCash(val: number): void {
 }
 
 export function getTodayExpenses(): Expense[] {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const key = `${EXPENSES_STORAGE_KEY}-${today}`;
   try {
     return JSON.parse(localStorage.getItem(key) || "[]");
@@ -501,7 +546,7 @@ export function getTodayExpenses(): Expense[] {
 }
 
 export function addExpense(description: string, amount: number, paymentMethod: "efectivo" | "otros" = "efectivo"): Expense {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const key = `${EXPENSES_STORAGE_KEY}-${today}`;
   const expenses = getTodayExpenses();
 
@@ -710,7 +755,7 @@ export function getOccupiedTablesCount(): number {
 
 // ══════════════ VENTAS / COBROS ══════════════
 export function getTodayOrders(): Order[] {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const key = `oxen-orders-${today}`;
   try {
     return JSON.parse(localStorage.getItem(key) || "[]") as Order[];
@@ -719,8 +764,9 @@ export function getTodayOrders(): Order[] {
   }
 }
 
-export function saveOrder(order: Order): void {
-  const today = new Date().toISOString().split("T")[0];
+export function saveOrder(newOrder: Order): void {
+  const order: Order = { ...newOrder, uid: newOrder.uid || generateUid() };
+  const today = getBusinessDate();
   const key = `oxen-orders-${today}`;
   const existing = getTodayOrders();
   existing.push(order);
@@ -729,6 +775,7 @@ export function saveOrder(order: Order): void {
   if (order.tableNumber) {
     clearTableOrder(order.tableNumber);
   }
+  queueSale(order);
 }
 
 export type ReturnDestination = "mesa" | "mostrador" | "none";
@@ -748,7 +795,7 @@ export function refundOrder(
   customTableId?: number,
   customTableName?: string
 ): RefundResult {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const key = `oxen-orders-${today}`;
   const orders = getTodayOrders();
 
@@ -766,6 +813,7 @@ export function refundOrder(
   };
 
   localStorage.setItem(key, JSON.stringify(orders));
+  queueSale(orders[index]);
 
   // Restaurar a la mesa o al mostrador según la elección
   if (destination === "mesa") {
@@ -817,7 +865,7 @@ export function refundOrder(
 
 // Resumen del turno / Movimiento de Caja estilo VectorPOS
 export function getDailySummary() {
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const orders = getTodayOrders();
   const expenses = getTodayExpenses();
   const initialCash = getInitialCash();
@@ -826,7 +874,9 @@ export function getDailySummary() {
   const refunded = orders.filter((o) => o.status === "refunded");
 
   const cashOrders = completed.filter((o) => o.paymentMethod === "efectivo");
-  const cardOrders = completed.filter((o) => o.paymentMethod === "tarjeta");
+  const cardOrders = completed.filter(
+    (o) => o.paymentMethod === "tarjeta" || o.paymentMethod === "datafono"
+  );
   const bancolombiaOrders = completed.filter((o) => o.paymentMethod === "bancolombia");
   const nequiOrders = completed.filter((o) => o.paymentMethod === "nequi");
   const daviplataOrders = completed.filter((o) => o.paymentMethod === "daviplata");
@@ -949,7 +999,7 @@ export function closeCashShift(
   localStorage.setItem(CLOSINGS_STORAGE_KEY, JSON.stringify(closings));
 
   // Archivar órdenes del día bajo la clave del cierre y resetear
-  const today = new Date().toISOString().split("T")[0];
+  const today = getBusinessDate();
   const shiftKey = `oxen-shift-orders-${closing.id}`;
   localStorage.setItem(shiftKey, JSON.stringify(summary.orders));
   localStorage.removeItem(`oxen-orders-${today}`);

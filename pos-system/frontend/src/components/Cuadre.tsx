@@ -128,7 +128,8 @@ export default function Cuadre({
   };
 
   const handleConfirmClose = () => {
-    const counted = Number(actualCash) || netCashBalance;
+    // Un cajón vacío es un conteo válido: 0 no debe reemplazarse por lo esperado.
+    const counted = actualCash.trim() === "" ? netCashBalance : Number(actualCash);
     const closing = closeCashShift(
       currentUser.name,
       0,
