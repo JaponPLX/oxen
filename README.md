@@ -1,102 +1,77 @@
-# 🍔 OXEN Burguer & Salchipapas Artesanales — Sistema POS
+# OXEN POS
 
-Sistema integral de Punto de Venta (POS), Facturación Electrónica DIAN (UBL 2.1), Gestión de Comandas de Salón y Domicilios diseñado a medida para **OXEN Burguer & Salchipapas Artesanales** (Sede Barrio El Recuerdo, Popayán - Cauca).
+A point-of-sale web app for a small restaurant in Popayán, Colombia. Waiters take orders by table, staff track deliveries, and the manager closes the cash register at the end of the shift.
 
----
+I manage a restaurant, and I built this around problems I see at work: orders that move between tables, deliveries that get lost, and cash that does not match at closing time.
 
-## 🚀 Características Principales
+**Stack:** React 18, TypeScript, Vite, Material UI, jsPDF, Node.js, Express, TypeORM, PostgreSQL, Docker
 
-### 🍽️ 1. Salón Principal & Control de Mesas
-* **Control en Tiempo Real:** 8 mesas con monitoreo de tiempo transcurrido, total acumulado y estado (Libre / Ocupada / Esperando cuenta).
-* **Operaciones Dinámicas de Salón:**
-  * **+ Agregar Producto:** Abre selector de mesa y carga pedidos a la comanda activa.
-  * **Cambiar Mesa:** Transfiere comandas entre mesas libres o fusiona con mesas ya ocupadas.
-  * **Convertir en Domicilio:** Transforma la comanda de una mesa a pedido con entrega a domicilio sin perder el detalle del consumo.
-  * **Unir Mesas:** Consolida los consumos de dos mesas en una sola.
-* **Pre-Cuenta de Mesa:** Tirilla térmica de control interno no tributario lista para imprimir en 80mm o enviar por WhatsApp.
+> The interface is in Spanish. [Resumen en español](#resumen-en-español)
 
-### 🛵 2. Módulo de Domicilios & Envíos
-* **Flujo de Despacho:** Estados de preparación en cocina, asignación de repartidor en camino y entrega final con cobro.
-* **Directorio de Clientes de Popayán:** Registro y autocompletado inteligente de clientes frecuentes (Nombre, Teléfono, Dirección, Barrio y Notas).
-* **Tirilla de Domicilio:** Factura de entrega en formato térmico 80mm con datos del cliente y desglose de tarifas de envío.
+## What it does
 
-### ⚡ 3. Facturación Electrónica DIAN (UBL 2.1)
-* **Validación en Tiempo Real:** Generación de factura electrónica estándar DIAN con XML UBL 2.1.
-* **Consecutivo Oficial:** Prefijo y numeración controlada (`SETP-XXXX`).
-* **CUFE & Código QR:** Generación de Código Único de Facturación Electrónica con enlace directo de validación al catálogo VPFE de la DIAN (`catalogo-vpfe.dian.gov.co`).
-* **Datos del Adquiriente:** Soporte de Cédula de Ciudadanía, NIT, Cédula de Extranjería y Pasaporte con correo de envío legal.
+- **Tables:** 8 tables with their open order, elapsed time and running total. Move an order to another table, merge two tables, or turn a table order into a delivery.
+- **Deliveries:** in preparation, on the way, delivered. Returning customers are saved and autocompleted.
+- **Payments:** cash with change calculation, card, Bancolombia QR, Nequi and Daviplata. Refunds are recorded with a reason.
+- **Receipts:** 80 mm thermal format, PDF download, and a prepared message to share on WhatsApp.
+- **Cash closing:** totals by payment method, expenses, counted cash and the difference. It will not close while tables or deliveries are still unpaid.
+- **Roles:** administrator and waiter, with different permissions.
 
-### 🖨️ 4. Impresión Térmica (80mm) y Exportación PDF
-* **Aislamiento Total de Impresión:** Reglas `@media print` depuradas para imprimir tickets térmicos limpios sin elementos de la interfaz web de fondo.
-* **Descarga de PDF Directa:** Integración nativa de `jsPDF` en todos los comprobantes (Facturas POS, Facturas DIAN, Domicilios y Pre-cuentas).
+## Current status
 
-### 🔒 5. Arqueo y Cierre Final de Caja
-* **Protección de Saldo Pendiente:** Bloqueo automático que impide cerrar caja si existen mesas activas o domicilios sin cobrar.
-* **Reporte Fiscal de Cierre:** Balance detallado por medios de pago (Efectivo, Datáfono, Bancolombia QR, Nequi, Daviplata), arqueo físico, diferencia de caja y firmas de responsabilidad.
+This is a working prototype, not production software.
 
-### 👤 6. Seguridad & Roles
-* Cuentas de usuario configuradas con permisos confidenciales (Administrador y Meseros).
-* Interfaz limpia sin conmutadores de perfil visibles para evitar accesos no autorizados.
+| Area | Today |
+|---|---|
+| Orders, customers and closings | Stored in the browser (`localStorage`), so each device has its own data |
+| Backend | REST API with CRUD for dishes on PostgreSQL. The frontend does not use it yet |
+| Login | Demo accounts checked in the browser. Not secure for real use |
+| Electronic invoice (DIAN) | Simulation only. It has no tax validity and nothing is sent to DIAN |
+| Automated tests | None yet |
 
----
+## Next steps
 
-## 🛠️ Stack Tecnológico
+1. Move orders, customers and closings from the browser to PostgreSQL through the API.
+2. Replace the demo login with real authentication and hashed passwords.
+3. Add automated tests for totals, refunds and cash closing.
+4. Run tests on every push with GitHub Actions.
 
-* **Frontend:** React 18, TypeScript, Vite, Material-UI (MUI v5), jsPDF.
-* **Backend:** Node.js, Express, TypeScript, TypeORM.
-* **Base de Datos & Contenedores:** PostgreSQL, Docker, Docker Compose.
+## Run it
 
----
+With Docker:
 
-## 💻 Inicio Rápido (Local)
-
-### Requisitos
-* Node.js v18+ y npm
-* Docker & Docker Compose (recomendado para producción o entorno completo)
-
-### 🐳 Opción 1: Despliegue con Docker Compose (Recomendado)
-Puedes iniciar la base de datos PostgreSQL, la API y la interfaz web con un solo comando desde la raíz del proyecto:
 ```bash
-# 1. Clonar el repositorio y copiar variables de entorno
-cp .env.example .env
-
-# 2. Levantar los 3 contenedores (DB + Backend + Frontend Nginx SPA)
+cp .env.example .env   # change the passwords and JWT_SECRET
 docker compose up --build
 ```
-* **Frontend Web (Nginx SPA + Reverse Proxy):** `http://localhost:3000`
-* **API Backend REST:** `http://localhost:8080/api`
-* **Base de Datos PostgreSQL:** `localhost:5432`
 
-### 💻 Opción 2: Ejecución Local en Desarrollo (Sin Docker)
+- Web app: http://localhost:3000
+- API: http://localhost:8080/api/health
+
+Without Docker (Node.js 18 or later), the web app works on its own:
+
 ```bash
-# Frontend
 cd pos-system/frontend
 npm install
-npm run dev # Ejecuta en http://localhost:3000
-
-# Backend (en otra terminal)
-cd pos-system/backend
-npm install
-npm run dev # Ejecuta en http://localhost:8080
+npm run dev
 ```
 
----
+The demo accounts are in `pos-system/frontend/src/data/store.ts`.
 
-## ⚙️ Variables de Entorno y Rutas Dinámicas
-El sistema está diseñado sin rutas absolutas ni fijas (hardcodeadas), adaptándose dinámicamente a cualquier IP, puerto o máquina:
-* **`VITE_API_URL`**: URL de la API (por defecto `/api` relativo para Nginx en Docker, o mediante proxy de Vite en desarrollo local).
-* **`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`**: Credenciales de base de datos dinámicas.
-* **`DATABASE_URL`**: Conexión directa a servicios en la nube (Railway, Render, Supabase).
-* **`PORT` / `WEB_PORT` / `DB_PORT`**: Puertos dinámicos configurables en el archivo `.env`.
-* **SPA Fallback:** Configuración de `nginx.conf` para enrutamiento limpio y sin errores 404 al recargar cualquier sección.
+## Project structure
 
----
+```
+pos-system/
+├── frontend/src/
+│   ├── components/   # tables, deliveries, payment, receipts, cash closing
+│   └── data/         # menu and business rules (store.ts)
+└── backend/src/      # Express API and TypeORM entity
+```
 
-## 📍 Datos de la Sede
-* **Establecimiento:** OXEN BURGUER & SALCHIPAPAS ARTESANALES
-* **NIT:** 901.458.789-2 (Régimen Simple de Tributación)
-* **Ubicación:** Barrio El Recuerdo, Popayán - Cauca, Colombia
-* **WhatsApp / Pedidos:** 310 123 4567
+## Resumen en español
 
----
-© 2026 OXEN Burguer. Desarrollado por **JaponPLX**.
+Sistema de punto de venta para un restaurante pequeño: mesas, domicilios, cobros, recibos de 80 mm y cierre de caja. Es un prototipo funcional. Los pedidos se guardan en el navegador, el inicio de sesión es de demostración y la factura electrónica es una simulación sin validez fiscal: no envía nada a la DIAN.
+
+## Author
+
+Jhon Alejandro Beleño Garzón · [github.com/JaponPLX](https://github.com/JaponPLX)

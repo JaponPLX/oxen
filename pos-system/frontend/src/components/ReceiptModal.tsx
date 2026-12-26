@@ -1,5 +1,5 @@
 // src/components/ReceiptModal.tsx
-// Modal y tirilla de pago/factura electrónica imprimible (80mm) con validación DIAN para OXEN Popayán
+// Modal y tirilla de pago/factura electrónica imprimible (80mm) para OXEN Popayán. La factura electrónica es una DEMO sin validez fiscal
 import React from "react";
 import {
   Dialog,
@@ -15,7 +15,6 @@ import PrintIcon from "@mui/icons-material/Print";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import CloseIcon from "@mui/icons-material/Close";
 import VerifiedIcon from "@mui/icons-material/Verified";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import QrCode2Icon from "@mui/icons-material/QrCode2";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import jsPDF from "jspdf";
@@ -127,7 +126,7 @@ export function generateReceiptPdf(data: ReceiptData) {
   const docTitle = isPreCuenta
     ? "*** PRE-CUENTA DE MESA ***"
     : isElectronic
-    ? "*** FACTURA ELECTRÓNICA DIAN ***"
+    ? "*** DEMO - SIN VALIDEZ FISCAL ***"
     : isDomicilio
     ? "*** GUÍA DE ENTREGA / DOMICILIO ***"
     : "*** FACTURA DE VENTA POS ***";
@@ -155,7 +154,7 @@ export function generateReceiptPdf(data: ReceiptData) {
   const docNumberLabel = isPreCuenta
     ? "CONTROL INTERNO:"
     : isElectronic
-    ? "FACTURA DIAN N°:"
+    ? "DEMO N°:"
     : isDomicilio
     ? "PEDIDO DOMICILIO:"
     : "FACTURA POS:";
@@ -251,7 +250,7 @@ export function generateReceiptPdf(data: ReceiptData) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(20, 20, 20);
-    doc.text("DATOS DEL ADQUIRIENTE (DIAN):", 6, y);
+    doc.text("DATOS DEL ADQUIRIENTE (DEMO):", 6, y);
 
     y += 3.6;
     doc.setFont("helvetica", "normal");
@@ -370,7 +369,7 @@ export function generateReceiptPdf(data: ReceiptData) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(6.2);
     doc.setTextColor(30, 30, 30);
-    doc.text("CUFE (CÓDIGO ÚNICO FACTURA ELECTRÓNICA):", 40, y, { align: "center" });
+    doc.text("CÓDIGO DE DEMOSTRACIÓN (NO ES UN CUFE):", 40, y, { align: "center" });
 
     y += 3.2;
     doc.setFont("courier", "normal");
@@ -386,9 +385,9 @@ export function generateReceiptPdf(data: ReceiptData) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(5.8);
     doc.setTextColor(90, 90, 90);
-    doc.text("Autorización DIAN N° 18764000001 del 2026-01-15", 40, y, { align: "center" });
+    doc.text("Documento de demostración, sin validez fiscal", 40, y, { align: "center" });
     y += 2.8;
-    doc.text("Rango Habilitado: SETP-1000 al SETP-50000 • Vigencia: 18 meses", 40, y, { align: "center" });
+    doc.text("No fue transmitido a la DIAN", 40, y, { align: "center" });
   }
 
   // Pie de página
@@ -423,12 +422,6 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
     window.print();
   };
 
-  const handleOpenDianCatalog = () => {
-    if (data.cufe) {
-      window.open(`${APP_CONFIG.dianCatalogUrl}${data.cufe}`, "_blank");
-    }
-  };
-
   const handleShareWhatsApp = () => {
     const itemsText = data.items
       .map((i) => `• ${i.quantity}x ${i.name} - ${formatPrice(i.price * i.quantity)}`)
@@ -437,7 +430,7 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
     const header = isPreCuenta
       ? "*OXEN BURGUER (Popayán) - PRE-CUENTA DE CONSUMO*"
       : isElectronic
-      ? `*OXEN BURGUER & SALCHIPAPAS - FACTURA ELECTRÓNICA DIAN N° ${data.dianInvoiceNumber || data.orderId}*`
+      ? `*OXEN BURGUER & SALCHIPAPAS - DEMO DE FACTURA, SIN VALIDEZ FISCAL N° ${data.dianInvoiceNumber || data.orderId}*`
       : data.type === "domicilio"
       ? `*OXEN BURGUER (Popayán) - FACTURA DE DOMICILIO #${data.orderId}*`
       : "*OXEN BURGUER & SALCHIPAPAS (Popayán) - COMPROBANTE DE PAGO*";
@@ -452,7 +445,7 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
 
     const dianDetails =
       isElectronic && data.customer
-        ? `\n*Datos del Adquiriente:* ${data.customer.name} (${data.customer.docType} ${data.customer.docNumber})\n*CUFE:* ${data.cufe ? data.cufe.slice(0, 32) + "..." : "Generado"}\n*Validación DIAN:* APROBADA\n`
+        ? `\n*Datos del Adquiriente:* ${data.customer.name} (${data.customer.docType} ${data.customer.docNumber})\n*Código demo:* ${data.cufe ? data.cufe.slice(0, 32) + "..." : "Generado"}\n*Documento de demostración, no enviado a la DIAN*\n`
         : "";
 
     const message = `${header}
@@ -607,7 +600,7 @@ ${
               </Box>
             )}
 
-            {/* Distintivo Oficial DIAN */}
+            {/* Aviso de factura de demostración */}
             {isElectronic && (
               <Box
                 sx={{
@@ -630,16 +623,16 @@ ${
                     letterSpacing: 0.5,
                   }}
                 >
-                  FACTURA ELECTRÓNICA DE VENTA
+                  DEMO DE FACTURA ELECTRÓNICA
                 </Typography>
                 <Typography variant="caption" sx={{ fontWeight: 900, color: "#000", fontSize: "0.85rem", display: "block" }}>
                   N° {data.dianInvoiceNumber || data.orderId}
                 </Typography>
                 <Typography variant="caption" sx={{ display: "block", fontSize: "0.62rem", color: "#444", mt: 0.2 }}>
-                  Resolución DIAN N° 18764000001 de 2026-01-15
+                  Sin validez fiscal
                 </Typography>
                 <Typography variant="caption" sx={{ display: "block", fontSize: "0.6rem", color: "#555" }}>
-                  Rango: SETP-1 a SETP-10000 • Vigencia: 12 meses
+                  No fue transmitida a la DIAN
                 </Typography>
               </Box>
             )}
@@ -858,10 +851,10 @@ ${
                     mb: 0.5,
                   }}
                 >
-                  VALIDACIÓN ELECTRÓNICA DIAN (VPFE)
+                  SIMULACIÓN DE FACTURA ELECTRÓNICA
                 </Typography>
 
-                {/* Gráfico representativo del Código QR Oficial */}
+                {/* Icono de QR de ejemplo, no escaneable */}
                 <Box
                   sx={{
                     display: "inline-flex",
@@ -877,7 +870,7 @@ ${
                 >
                   <QrCode2Icon sx={{ fontSize: 88, color: "#000" }} />
                   <Typography variant="caption" sx={{ fontSize: "0.58rem", fontWeight: 800, color: "#000" }}>
-                    CÓDIGO QR DIAN
+                    QR DE EJEMPLO
                   </Typography>
                 </Box>
 
@@ -893,7 +886,7 @@ ${
                   }}
                 >
                   <Typography variant="caption" sx={{ fontSize: "0.6rem", fontWeight: 800, color: "#333", display: "block" }}>
-                    CUFE (Código Único de Facturación Electrónica):
+                    Código de demostración (no es un CUFE):
                   </Typography>
                   <Typography
                     variant="caption"
@@ -910,7 +903,7 @@ ${
                   </Typography>
                 </Box>
                 <Typography variant="caption" sx={{ fontSize: "0.6rem", color: "#2e7d32", fontWeight: 800, display: "block", mt: 0.5 }}>
-                  ✅ Documento Validado y Autorizado por la DIAN
+                  Documento de demostración, sin validez fiscal
                 </Typography>
               </Box>
             </>
@@ -929,7 +922,7 @@ ${
               Síguenos en Instagram: @oxen.burgers
             </Typography>
             <Typography variant="caption" sx={{ display: "block", color: "#777", mt: 0.5, fontSize: "0.62rem" }}>
-              Software POS OXEN v2.0 • Factura Electrónica Popayán
+              Software POS OXEN v2.0 • Popayán
             </Typography>
           </Box>
         </Box>
@@ -954,25 +947,6 @@ ${
         </Button>
 
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-          {isElectronic && (
-            <Button
-              variant="outlined"
-              onClick={handleOpenDianCatalog}
-              startIcon={<OpenInNewIcon sx={{ color: "#69f0ae" }} />}
-              sx={{
-                color: "#69f0ae",
-                borderColor: "rgba(105, 240, 174, 0.4)",
-                textTransform: "none",
-                borderRadius: "14px",
-                fontWeight: 800,
-                fontSize: "0.82rem",
-                "&:hover": { borderColor: "#69f0ae", bgcolor: "rgba(105, 240, 174, 0.1)" },
-              }}
-            >
-              Consultar DIAN
-            </Button>
-          )}
-
           <Button
             variant="outlined"
             onClick={() => generateReceiptPdf(data)}
@@ -1025,7 +999,7 @@ ${
             {isPreCuenta
               ? "Imprimir Pre-Cuenta"
               : isElectronic
-              ? "Imprimir Factura DIAN (80mm)"
+              ? "Imprimir demo de factura (80mm)"
               : "Imprimir Factura"}
           </Button>
         </Box>

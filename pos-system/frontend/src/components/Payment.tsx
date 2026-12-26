@@ -101,15 +101,15 @@ export default function Payment({
     let dianData: DianInvoiceData | undefined = undefined;
 
     if (isElectronic) {
-      // Proceso de Transmisión y Validación con el Servicio de la DIAN
+      // DEMO: simula el flujo de facturación electrónica. No genera XML, no firma y no se conecta con la DIAN.
       setIsTransmittingDian(true);
-      setDianStepText("Generando XML UBL 2.1 estándar DIAN...");
+      setDianStepText("Simulación: preparando factura de demostración...");
       await new Promise((r) => setTimeout(r, 600));
 
-      setDianStepText("Firmando con Certificado Digital X.509 de OXEN...");
+      setDianStepText("Simulación: paso de firma (sin certificado real)...");
       await new Promise((r) => setTimeout(r, 600));
 
-      setDianStepText("Transmitiendo a WebService DIAN (VPFE Producción)...");
+      setDianStepText("Simulación: paso de envío (sin conexión con la DIAN)...");
       await new Promise((r) => setTimeout(r, 700));
 
       const finalDocType = docType;
@@ -131,7 +131,7 @@ export default function Payment({
       const cufe = generateCUFE(dianInvoiceNum, nowIso, total, finalDocNum);
       const qrCodeUrl = `${APP_CONFIG.dianCatalogUrl}${cufe}`;
 
-      setDianStepText("✅ DIAN Respuesta 200: Factura Electrónica Validada con Éxito");
+      setDianStepText("Simulación terminada. Documento sin validez fiscal");
       await new Promise((r) => setTimeout(r, 500));
 
       dianData = {
@@ -140,7 +140,7 @@ export default function Payment({
         cufe,
         qrCodeUrl,
         validatedAt: nowIso,
-        dianStatus: "VALIDADA",
+        dianStatus: "PENDIENTE",
         customer,
         trackId: `TRK-${Date.now().toString().slice(-8)}`,
       };
@@ -227,13 +227,13 @@ export default function Payment({
           >
             <CircularProgress sx={{ color: "#f0b429", mb: 3 }} size={56} thickness={4} />
             <Typography variant="h5" fontWeight={900} sx={{ color: "white", mb: 1 }}>
-              Conectando con la DIAN
+              Simulación de factura electrónica
             </Typography>
             <Typography variant="body2" sx={{ color: "#69f0ae", fontWeight: 700, mb: 1.5 }}>
               {dianStepText}
             </Typography>
             <Typography variant="caption" sx={{ color: "#888899" }}>
-              Ambiente de Validación Oficial VPFE • OXEN Burguer Popayán
+              DEMO • No se transmite nada a la DIAN
             </Typography>
           </Box>
         ) : completedOrder ? (
@@ -273,14 +273,14 @@ export default function Payment({
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
                   <VerifiedIcon sx={{ color: "#69f0ae", fontSize: 20 }} />
                   <Typography variant="body2" fontWeight={900} sx={{ color: "#69f0ae" }}>
-                    Factura Electrónica {completedOrder.dian.dianInvoiceNumber} Validada por la DIAN
+                    DEMO {completedOrder.dian.dianInvoiceNumber} • Sin validez fiscal
                   </Typography>
                 </Box>
                 <Typography variant="caption" sx={{ color: "#ccc", display: "block" }}>
                   Adquiriente: <strong>{completedOrder.dian.customer.name}</strong> ({completedOrder.dian.customer.docType} {completedOrder.dian.customer.docNumber})
                 </Typography>
                 <Typography variant="caption" sx={{ color: "#888", display: "block", fontSize: "0.68rem", mt: 0.5, wordBreak: "break-all" }}>
-                  CUFE: {completedOrder.dian.cufe.slice(0, 48)}...
+                  Código de demostración: {completedOrder.dian.cufe.slice(0, 48)}...
                 </Typography>
               </Box>
             )}
@@ -333,7 +333,7 @@ export default function Payment({
                   "&:hover": { borderColor: "#f0b429", bgcolor: "rgba(240,180,41,0.1)" },
                 }}
               >
-                {completedOrder.dian ? "Imprimir Factura DIAN" : "Ver / Imprimir Factura"}
+                {completedOrder.dian ? "Imprimir demo de factura" : "Ver / Imprimir Factura"}
               </Button>
 
               <Button
@@ -440,10 +440,10 @@ export default function Payment({
                     </Box>
                     <Box>
                       <Typography variant="body2" fontWeight={800} sx={{ color: isElectronic ? "#f0b429" : "white" }}>
-                        Facturación Electrónica DIAN
+                        Factura electrónica (DEMO)
                       </Typography>
                       <Typography variant="caption" sx={{ color: "#888899", display: "block" }}>
-                        Emite con CUFE, código QR y transmisión oficial a la DIAN
+                        Simulación. No se envía a la DIAN ni tiene validez fiscal
                       </Typography>
                     </Box>
                   </Box>
@@ -820,7 +820,7 @@ export default function Payment({
                 }}
               >
                 {isElectronic
-                  ? `Emitir Factura DIAN (${formatPrice(total)})`
+                  ? `Generar demo de factura (${formatPrice(total)})`
                   : `Confirmar Cobro (${formatPrice(total)})`}
               </Button>
             </Box>
