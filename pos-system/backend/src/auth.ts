@@ -43,7 +43,7 @@ export async function createUser(db: DataSource, body: any): Promise<SessionUser
   }
 
   const repo = db.getRepository(User);
-  if (await repo.existsBy({ username })) throw new InvalidUserError('Ese usuario ya existe');
+  if (await repo.findOneBy({ username })) throw new InvalidUserError('Ese usuario ya existe');
   const saved = await repo.save(repo.create({ username, name, role, passwordHash: await bcrypt.hash(password, HASH_ROUNDS) }));
   return { id: saved.id, username, name, role };
 }
