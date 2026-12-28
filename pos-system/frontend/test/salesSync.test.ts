@@ -1,7 +1,7 @@
 import { clearStorage } from "./helpers.ts";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { flushSales, getPendingSales, getRejectedSales, setSalesApi } from "../src/data/salesSync.ts";
+import { flushSales, getApiToken, getPendingSales, getRejectedSales, setApiToken, setSalesApi } from "../src/data/salesSync.ts";
 import { refundOrder, saveOrder } from "../src/data/store.ts";
 
 let sent: any[] = [];
@@ -11,7 +11,7 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 
 (globalThis as any).fetch = async (url: string, init: any) => {
   const res = await respond();
-  sent.push({ url, method: init.method, body: JSON.parse(init.body) });
+  sent.push({ url, auth: init.headers.Authorization, method: init.method, body: JSON.parse(init.body) });
   return res;
 };
 
@@ -30,6 +30,7 @@ beforeEach(async () => {
   sent = [];
   respond = reply(200);
   setSalesApi("/api");
+  setApiToken("token-1");
 });
 
 test("envía la venta sin los datos del cliente y vacía la cola", async () => {
@@ -37,6 +38,7 @@ test("envía la venta sin los datos del cliente y vacía la cola", async () => {
   await settle();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].method, "PUT");
+  assert.equal(sent[0].auth, "Bearer token-1");
   assert.equal(sent[0].url, `/api/sales/${sent[0].body.uid}`);
   assert.equal("dian" in sent[0].body, false);
   assert.equal(getPendingSales().length, 0);
@@ -94,4 +96,36 @@ test("con la sincronización apagada no se guarda ni se envía nada", async () =
   await settle();
   assert.equal(sent.length, 0);
   assert.equal(getPendingSales().length, 0);
+});
+
+test("sin sesión la venta espera y se envía al volver a entrar", async () => {
+  setApiToken(null);
+  sell("A");
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.equal(getPendingSales().length, 1);
+  setApiToken("token-2");
+  await flushSales();
+  assert.equal(sent[0].auth, "Bearer token-2");
+  assert.equal(getPendingSales().length, 0);
+});
+
+test("si la sesión venció se borra el token y la venta no se pierde", async () => {
+  respond = reply(401);
+  sell("A");
+  await settle();
+  assert.equal(getApiToken(), null);
+  assert.equal(getPendingSales().length, 1);
+});
+
+test("una venta sin permiso queda en la cola y no frena a las demás", async () => {
+  respond = reply(503);
+  sell("SIN-PERMISO");
+  sell("BUENA");
+  await settle();
+  let n = 0;
+  respond = async () => (n++ === 0 ? { ok: false, status: 403 } : { ok: true, status: 200 });
+  await flushSales();
+  assert.deepEqual(getPendingSales().map((s) => s.id), ["SIN-PERMISO"]);
+  assert.equal(getRejectedSales().length, 0);
 });

@@ -1,10 +1,9 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { DataSource } from 'typeorm';
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcrypt';
 import path from 'path';
 import fs from 'fs';
+import { createUser, currentUser, InvalidUserError, login, requireAdmin, requireLogin } from './auth';
 import { Dish } from './entity/Dish';
 import { InvalidSaleError, parseSale } from './parse-sale';
 import { listSales, saveSale } from './sales';
@@ -27,19 +26,32 @@ export function createApp(db: DataSource) {
     res.json({ status: 'ok', database: db.isInitialized });
   });
 
-  // Todo lo que sigue hasta auth necesita la base de datos
-  app.use(['/api/dishes', '/api/sales'], (_req: Request, res: Response, next: NextFunction) => {
+  // Todo lo que sigue necesita la base de datos
+  app.use(['/api/auth', '/api/users', '/api/dishes', '/api/sales'], (_req: Request, res: Response, next: NextFunction) => {
     if (db.isInitialized) return next();
     res.status(503).json({ error: 'La base de datos no está disponible' });
   });
 
+  app.post('/api/auth/login', safe(login(db)));
+
+  // De aquí en adelante hay que iniciar sesión
+  app.use(['/api/users', '/api/dishes', '/api/sales'], requireLogin);
+
+  app.post('/api/users', requireAdmin, safe(async (req, res) => {
+    res.status(201).json(await createUser(db, req.body));
+  }));
+
   // Ventas. PUT porque la caja crea el identificador y puede repetir el envío sin duplicar.
-  app.get('/api/sales', safe(async (_req, res) => {
+  app.get('/api/sales', requireAdmin, safe(async (_req, res) => {
     res.json(await listSales(db));
   }));
 
   app.put('/api/sales/:uid', safe(async (req, res) => {
-    res.json(await saveSale(db, parseSale(req.params.uid, req.body)));
+    const sale = parseSale(req.params.uid, req.body);
+    if (sale.status === 'refunded' && currentUser(res).role !== 'admin') {
+      return res.status(403).json({ error: 'Solo el administrador puede registrar devoluciones' });
+    }
+    res.json(await saveSale(db, sale));
   }));
 
   // CRUD for dishes (menu items)
@@ -48,14 +60,14 @@ export function createApp(db: DataSource) {
     res.json(dishes);
   }));
 
-  app.post('/api/dishes', safe(async (req, res) => {
+  app.post('/api/dishes', requireAdmin, safe(async (req, res) => {
     const repo = db.getRepository(Dish);
     const dish = repo.create(req.body);
     const saved = await repo.save(dish);
     res.status(201).json(saved);
   }));
 
-  app.put('/api/dishes/:id', safe(async (req, res) => {
+  app.put('/api/dishes/:id', requireAdmin, safe(async (req, res) => {
     const repo = db.getRepository(Dish);
     const dish = await repo.findOneBy({ id: Number(req.params.id) });
     if (!dish) return res.status(404).json({ error: 'Not found' });
@@ -64,26 +76,10 @@ export function createApp(db: DataSource) {
     res.json(saved);
   }));
 
-  app.delete('/api/dishes/:id', safe(async (req, res) => {
+  app.delete('/api/dishes/:id', requireAdmin, safe(async (req, res) => {
     const repo = db.getRepository(Dish);
     const result = await repo.delete({ id: Number(req.params.id) });
     res.json(result);
-  }));
-
-  // Placeholder auth routes (register / login)
-  app.post('/api/auth/register', safe(async (req, res) => {
-    const { username, password } = req.body;
-    const hash = await bcrypt.hash(password, 10);
-    // In a real app you'd store the user; here we just return a token.
-    const token = jwt.sign({ username }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-    res.json({ token });
-  }));
-
-  app.post('/api/auth/login', safe(async (req, res) => {
-    const { username, password } = req.body;
-    // For demo, accept any credentials.
-    const token = jwt.sign({ username }, process.env.JWT_SECRET || 'secret', { expiresIn: '7d' });
-    res.json({ token });
   }));
 
   // Servir frontend compilado (Single Page Application)
@@ -115,7 +111,7 @@ export function createApp(db: DataSource) {
 
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     // express.json() marca con status 400 un cuerpo que no es JSON válido.
-    if (err instanceof InvalidSaleError || (err as { status?: number }).status === 400) {
+    if (err instanceof InvalidSaleError || err instanceof InvalidUserError || (err as { status?: number }).status === 400) {
       return res.status(400).json({ error: err.message });
     }
     console.error(err);

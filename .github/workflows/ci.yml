@@ -56,15 +56,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up -d --build
-      - name: Save a sale through the web container and read it from PostgreSQL
+      - name: Start the app with random credentials
+        run: |
+          password=$(openssl rand -hex 12)
+          echo "::add-mask::$password"
+          echo "ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          sed -e "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" \
+              -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$password/" .env.example > .env
+          docker compose up -d --build
+      - name: Log in, save a sale through the web container and read it from PostgreSQL
         run: |
           for i in $(seq 30); do
             curl -s localhost:3000/api/health | grep -q '"database":true' && break
             sleep 2
           done
+          login() {
+            curl -s localhost:3000/api/auth/login -H 'Content-Type: application/json' \
+              -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" | jq -r '.token // empty'
+          }
+          for i in $(seq 10); do token=$(login); [ -n "$token" ] && break; sleep 2; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/sales)" = "401"
           curl --fail-with-body -X PUT localhost:3000/api/sales/7f0c1d52-6f0e-4b7e-9a55-0d6b3f1c2a11 \
-            -H 'Content-Type: application/json' \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $token" \
             -d '{"id":"OX-CI","total":31000,"paymentMethod":"nequi","amountPaid":31000,"change":0,"items":[{"productId":1,"name":"Dali","price":31000,"quantity":1}],"soldBy":"CI","timestamp":"2026-12-25T23:30:00.000Z","status":"completed"}'
           test "$(docker compose exec -T db psql -U pos -d posdb -tAc 'SELECT total FROM sale')" = "31000"
       - if: failure()

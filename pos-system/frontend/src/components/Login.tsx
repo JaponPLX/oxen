@@ -15,7 +15,8 @@ import PersonIcon from "@mui/icons-material/Person";
 import LockIcon from "@mui/icons-material/Lock";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
-import { loginUser, UserProfile } from "../data/store";
+import { signIn } from "../data/auth";
+import { UserProfile } from "../data/store";
 
 interface LoginProps {
   onLoginSuccess: (user: UserProfile) => void;
@@ -26,9 +27,11 @@ export default function Login({ onLoginSuccess }: LoginProps) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = (e?: React.FormEvent) => {
+  const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (loading) return;
     setErrorMsg(null);
 
     if (!identifier.trim() || !password.trim()) {
@@ -36,7 +39,9 @@ export default function Login({ onLoginSuccess }: LoginProps) {
       return;
     }
 
-    const res = loginUser(identifier, password);
+    setLoading(true);
+    const res = await signIn(identifier, password);
+    setLoading(false);
     if (res.success && res.user) {
       onLoginSuccess(res.user);
     } else {
@@ -211,6 +216,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
 
           <Button
             type="submit"
+            disabled={loading}
             fullWidth
             variant="contained"
             sx={{
@@ -226,7 +232,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
               "&:hover": { bgcolor: "#e5a93c" },
             }}
           >
-            Iniciar Sesión
+            {loading ? "Entrando..." : "Iniciar Sesión"}
           </Button>
         </Box>
 

@@ -1,14 +1,18 @@
-// Pruebas contra un PostgreSQL real. Usan DATABASE_URL o DB_HOST y vacían la tabla sale:
+// Pruebas contra un PostgreSQL real. Usan DATABASE_URL o DB_HOST y vacían las tablas sale y app_user:
 // no las ejecutes contra una base con ventas de verdad.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import appModule from '../dist/app.js';
+import authModule from '../dist/auth.js';
 import dataSourceModule from '../dist/data-source.js';
+
+process.env.JWT_SECRET = 'clave-solo-para-pruebas-0123456789abcdef';
 
 const db = dataSourceModule.AppDataSource;
 let server;
 let api;
+let admin; // cabeceras con la sesión del administrador
 
 const sale = (extra = {}) => ({
   id: 'OX-1', total: 62000, paymentMethod: 'efectivo', amountPaid: 70000, change: 8000,
@@ -20,10 +24,10 @@ const refund = { status: 'refunded', refundedAt: '2026-12-26T00:10:00.000Z', ref
 const put = (uid, body) =>
   fetch(`${api}/sales/${uid}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...admin },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
-const list = async () => (await fetch(`${api}/sales`)).json();
+const list = async () => (await fetch(`${api}/sales`, { headers: admin })).json();
 
 before(async () => {
   assert.match(String(db.options.database ?? db.options.url), /test/, 'La base de pruebas debe llevar "test" en el nombre');
@@ -43,10 +47,17 @@ test('sin base de datos responde 503 y el servidor sigue en pie', async () => {
 
 test('con base de datos', async (t) => {
   await db.initialize();
+  await db.query('TRUNCATE app_user');
+  const user = { username: 'jefe', password: 'clave-de-prueba', name: 'Jefe', role: 'admin' };
+  await authModule.createUser(db, user);
+  const session = await fetch(`${api}/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user),
+  });
+  admin = { Authorization: `Bearer ${(await session.json()).token}` };
   t.beforeEach(() => db.query('TRUNCATE sale'));
 
   await t.test('las migraciones crean las tablas', async () => {
-    assert.deepEqual(await (await fetch(`${api}/dishes`)).json(), []);
+    assert.deepEqual(await (await fetch(`${api}/dishes`, { headers: admin })).json(), []);
     assert.deepEqual(await list(), []);
   });
 
