@@ -33,7 +33,9 @@ services:
       DB_USER: ${POSTGRES_USER:-pos}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-pospwd}
       DB_NAME: ${POSTGRES_DB:-posdb}
-      JWT_SECRET: ${JWT_SECRET:-oxen_super_secret_jwt_key_2026}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en el archivo .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Define ADMIN_PASSWORD en el archivo .env}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_XXXXXXXXXXXXXXXX}
     ports:

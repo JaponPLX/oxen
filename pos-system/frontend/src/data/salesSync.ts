@@ -5,6 +5,8 @@ import type { Order } from "./store.ts";
 
 const OUTBOX_KEY = "oxen-sales-outbox";
 const REJECTED_KEY = "oxen-sales-rejected";
+const TOKEN_KEY = "oxen-api-token";
+export const SESSION_EVENT = "oxen-session-change";
 const RETRY_MS = 15_000;
 
 // Los datos del cliente para la factura (`dian`) no se envían.
@@ -12,6 +14,14 @@ export type SalePayload = Omit<Order, "dian" | "uid"> & { uid: string };
 
 let apiUrl: string | null = null;
 let sending = false;
+
+export const getApiToken = (): string | null => localStorage.getItem(TOKEN_KEY);
+
+export function setApiToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+  globalThis.dispatchEvent?.(new Event(SESSION_EVENT));
+}
 
 function readList(key: string): SalePayload[] {
   try {
@@ -41,16 +51,31 @@ function removeSent(sent: SalePayload): void {
 }
 
 export async function flushSales(): Promise<void> {
-  if (!apiUrl || sending) return;
+  if (!apiUrl || sending || !getApiToken()) return;
   sending = true;
+  // Lo que este usuario no puede enviar (una devolución, si es mesero) espera al administrador.
+  const forbidden = new Set<string>();
+  const nextSale = () => getPendingSales().find((s) => !forbidden.has(s.uid));
   try {
-    let next = getPendingSales()[0];
+    let next = nextSale();
     while (next) {
+      const token = getApiToken();
+      if (!token) return;
       const res = await fetch(`${apiUrl}/sales/${next.uid}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(next),
       });
+      if (res.status === 401) {
+        // Si alguien inició sesión mientras tanto, su token no se borra.
+        if (getApiToken() === token) setApiToken(null);
+        return;
+      }
+      if (res.status === 403) {
+        forbidden.add(next.uid);
+        next = nextSale();
+        continue;
+      }
       if (res.status === 400) {
         // Reintentar no la arregla: se aparta para revisarla y no bloquea a las demás.
         localStorage.setItem(REJECTED_KEY, JSON.stringify([...getRejectedSales(), next]));
@@ -58,7 +83,7 @@ export async function flushSales(): Promise<void> {
         return;
       }
       removeSent(next);
-      next = getPendingSales()[0];
+      next = nextSale();
     }
   } catch {
     // Sin conexión: la cola queda guardada para el próximo intento.
@@ -66,6 +91,8 @@ export async function flushSales(): Promise<void> {
     sending = false;
   }
 }
+
+export const getSalesApi = (): string | null => apiUrl;
 
 export function setSalesApi(url: string | null): void {
   apiUrl = url;

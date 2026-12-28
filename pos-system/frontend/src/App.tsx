@@ -1,7 +1,8 @@
 // src/App.tsx
 // Shell principal del sistema POS Oxen con barra de navegación lateral moderna (Dribbble Style)
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  Alert,
   Box,
   Typography,
   CssBaseline,
@@ -27,6 +28,8 @@ import Ventas from "./components/Ventas";
 import Cuadre from "./components/Cuadre";
 import Domicilios from "./components/Domicilios";
 import Login from "./components/Login";
+import { needsNewSession, signOut } from "./data/auth";
+import { SESSION_EVENT } from "./data/salesSync";
 import {
   TableInfo,
   OrderItem,
@@ -34,9 +37,7 @@ import {
   getCurrentUser,
   setCurrentUser,
   getAuthSession,
-  logoutUser,
   getDeliveryOrders,
-  USERS_CATALOG,
   UserProfile,
 } from "./data/store";
 
@@ -64,6 +65,13 @@ export default function App() {
 
   const [posTable, setPosTable] = useState<TableInfo | null>(null);
   const [posCart, setPosCart] = useState<OrderItem[]>([]);
+
+  const [sessionExpired, setSessionExpired] = useState(needsNewSession());
+  useEffect(() => {
+    const update = () => setSessionExpired(needsNewSession());
+    window.addEventListener(SESSION_EVENT, update);
+    return () => window.removeEventListener(SESSION_EVENT, update);
+  }, []);
 
   // Si no hay sesión iniciada, mostrar Login
   if (!sessionUser) {
@@ -93,7 +101,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    logoutUser();
+    signOut();
     setSessionUser(null);
   };
 
@@ -102,6 +110,20 @@ export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      {sessionExpired && (
+        <Alert
+          severity="warning"
+          variant="filled"
+          action={
+            <Button color="inherit" size="small" onClick={handleLogout}>
+              Entrar de nuevo
+            </Button>
+          }
+          sx={{ position: "fixed", top: 8, left: "50%", transform: "translateX(-50%)", zIndex: 2000, width: "min(560px, 95vw)" }}
+        >
+          La sesión venció. Las ventas quedan guardadas en este equipo hasta que vuelva a entrar.
+        </Alert>
+      )}
       <Box
         sx={{
           display: "flex",
