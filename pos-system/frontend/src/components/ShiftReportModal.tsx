@@ -1,5 +1,5 @@
 // src/components/ShiftReportModal.tsx
-// Modal, tirilla térmica y generador de PDF para Cierre de Caja / Arqueo Fiscal OXEN Popayán
+// Modal, tirilla de 80 mm y PDF del cierre de caja
 import React from "react";
 import {
   Dialog,
@@ -16,7 +16,7 @@ import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import CloseIcon from "@mui/icons-material/Close";
 import jsPDF from "jspdf";
 import { formatPrice } from "../data/menu";
-import { APP_CONFIG } from "../config/env";
+import { getBranch, getBusiness } from "../data/session";
 
 export interface ShiftReportData {
   reportId: string;
@@ -48,6 +48,11 @@ export interface ShiftReportData {
   notes?: string;
 }
 
+/** Medios de pago que se usaron en el turno. */
+const paidRows = (d: ShiftReportData) =>
+  ([["Efectivo", d.countCash, d.totalCash], ["Tarjeta", d.countCard, d.totalCard], ["Bancolombia QR", d.countBancolombia, d.totalBancolombia], ["Nequi", d.countNequi, d.totalNequi],
+    ["Daviplata", d.countDaviplata, d.totalDaviplata], ["Transferencia", d.countTransfer, d.totalTransfer]] as [string, number, number][]).filter(([, n]) => n > 0);
+
 interface ShiftReportModalProps {
   open: boolean;
   onClose: () => void;
@@ -65,21 +70,21 @@ export function generateShiftPDF(data: ShiftReportData) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
   doc.setTextColor(20, 20, 25);
-  doc.text("OXEN BURGUER & SALCHIPAPAS", 105, 20, { align: "center" });
+  doc.text(getBusiness().name, 105, 20, { align: "center" });
 
   doc.setFontSize(11);
   doc.setTextColor(200, 140, 20); // Gold
-  doc.text("REPORTE FISCAL DE CIERRE DE CAJA / ARQUEO DE TURNO", 105, 26, {
+  doc.text("CIERRE DE CAJA", 105, 26, {
     align: "center",
   });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(90, 90, 100);
-  doc.text("Barrio El Recuerdo, Popayán - Cauca • NIT: 901.458.789-2", 105, 32, {
+  doc.text([getBranch()?.name, getBranch()?.address, getBusiness().taxId].filter(Boolean).join(" • "), 105, 32, {
     align: "center",
   });
-  doc.text("Software POS OXEN v2.0 • Archivo Oficial de Turno", 105, 37, {
+  doc.text("Mesavia POS", 105, 37, {
     align: "center",
   });
 
@@ -97,13 +102,13 @@ export function generateShiftPDF(data: ShiftReportData) {
   doc.text("Reporte N°:", 22, 52);
   doc.text("Fecha y Hora:", 22, 59);
   doc.text("Responsable:", 112, 52);
-  doc.text("Sede / Ciudad:", 112, 59);
+  doc.text("Sucursal:", 112, 59);
 
   doc.setFont("helvetica", "normal");
   doc.text(`#${data.reportId}`, 48, 52);
   doc.text(new Date(data.closedAt).toLocaleString("es-CO"), 48, 59);
   doc.text(`${data.closedBy}`, 142, 52);
-  doc.text("Popayán - El Recuerdo", 142, 59);
+  doc.text(getBranch()?.name ?? "", 142, 59);
 
   // SECCIÓN 1: RESUMEN DE FONDOS
   let y = 77;
@@ -124,11 +129,11 @@ export function generateShiftPDF(data: ShiftReportData) {
     ],
     [
       "Gastos y Salidas en Efectivo",
-      data.expensesCash > 0 ? `-${formatPrice(data.expensesCash)}` : "$ 0",
+      data.expensesCash > 0 ? `-${formatPrice(data.expensesCash)}` : formatPrice(0),
     ],
     [
       "Devoluciones y Anulaciones",
-      data.totalRefunded > 0 ? `-${formatPrice(data.totalRefunded)}` : "$ 0",
+      data.totalRefunded > 0 ? `-${formatPrice(data.totalRefunded)}` : formatPrice(0),
     ],
   ];
 
@@ -151,22 +156,7 @@ export function generateShiftPDF(data: ShiftReportData) {
   doc.text("2. DESGLOSE POR MEDIO DE PAGO", 15, y);
 
   y += 6;
-  const paymentRows = [
-    [`• Efectivo (${data.countCash} transacciones)`, formatPrice(data.totalCash)],
-    [
-      `• Bancolombia QR (${data.countBancolombia} transacciones)`,
-      formatPrice(data.totalBancolombia),
-    ],
-    [`• Nequi (${data.countNequi} transacciones)`, formatPrice(data.totalNequi)],
-    [
-      `• Daviplata (${data.countDaviplata} transacciones)`,
-      formatPrice(data.totalDaviplata),
-    ],
-    [
-      `• Datáfono / Tarjetas (${data.countCard} transacciones)`,
-      formatPrice(data.totalCard),
-    ],
-  ];
+  const paymentRows = paidRows(data).map(([name, n, total]) => [`${name} (${n})`, formatPrice(total)]);
 
   paymentRows.forEach(([label, val]) => {
     doc.setFont("helvetica", "normal");
@@ -241,19 +231,19 @@ export function generateShiftPDF(data: ShiftReportData) {
   doc.setFontSize(8);
   doc.setTextColor(110, 110, 120);
   doc.text(`${data.closedBy}`, 57, y, { align: "center" });
-  doc.text("OXEN BURGUER • Popayán", 152, y, { align: "center" });
+  doc.text(getBusiness().name, 152, y, { align: "center" });
 
   // Pie de página
   doc.setFontSize(7.5);
   doc.setTextColor(140, 140, 150);
   doc.text(
-    "Documento oficial de Arqueo Fiscal generado por Software POS OXEN • Popayán, Cauca",
+    "Control interno de caja. No es un documento fiscal. Mesavia POS",
     105,
     285,
     { align: "center" }
   );
 
-  doc.save(`Cierre_Caja_OXEN_Popayan_${data.reportId}.pdf`);
+  doc.save(`Cierre_Caja_${data.reportId}.pdf`);
 }
 
 export default function ShiftReportModal({
@@ -277,8 +267,8 @@ export default function ShiftReportModal({
         ? `+${formatPrice(data.cashDifference)} (Sobrante)`
         : `-${formatPrice(Math.abs(data.cashDifference))} (Faltante)`;
 
-    const message = `*OXEN BURGUER & SALCHIPAPAS - EL RECUERDO, POPAYÁN*
-*REPORTE FISCAL DE CIERRE DE CAJA / TURNO*
+    const message = `*${getBusiness().name} - ${getBranch()?.name}*
+*CIERRE DE CAJA*
 ID Reporte: #${data.reportId}
 Fecha: ${new Date(data.closedAt).toLocaleString("es-CO")}
 Responsable: ${data.closedBy}
@@ -290,11 +280,7 @@ Responsable: ${data.closedBy}
 • Devoluciones: -${formatPrice(data.totalRefunded)}
 
 *DESGLOSE DE MEDIOS DE PAGO:*
-• Efectivo (${data.countCash}): ${formatPrice(data.totalCash)}
-• Bancolombia QR (${data.countBancolombia}): ${formatPrice(data.totalBancolombia)}
-• Nequi (${data.countNequi}): ${formatPrice(data.totalNequi)}
-• Daviplata (${data.countDaviplata}): ${formatPrice(data.totalDaviplata)}
-• Datáfono (${data.countCard}): ${formatPrice(data.totalCard)}
+${paidRows(data).map(([name, n, total]) => `• ${name} (${n}): ${formatPrice(total)}`).join("\n")}
 
 *ARQUEO FÍSICO DE CAJA:*
 • Efectivo Esperado en Cajón: ${formatPrice(data.expectedCash)}
@@ -302,7 +288,7 @@ Responsable: ${data.closedBy}
 • Diferencia: ${diffText}
 ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
 
-¡Cierre de Turno Verificado y Notificado! ✅`;
+Mesavia POS`;
 
     window.open(
       `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`,
@@ -318,17 +304,17 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
       fullWidth
       PaperProps={{
         sx: {
-          bgcolor: "#141419",
-          color: "white",
+          bgcolor: "var(--panel)",
+          color: "var(--ink)",
           borderRadius: "18px",
-          border: "1px solid rgba(255,255,255,0.1)",
+          border: "1px solid var(--line-strong)",
         },
       }}
     >
-      <DialogContent sx={{ p: 2.5, bgcolor: "#141419" }}>
+      <DialogContent sx={{ p: 2.5, bgcolor: "var(--panel)" }}>
         {/* Contenedor imprimible estilo tirilla térmica */}
         <Box
-          id="oxen-printable-shift-report"
+          id="printable-shift-report"
           sx={{
             bgcolor: "#ffffff",
             color: "#111111",
@@ -342,47 +328,8 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
         >
           {/* Encabezado */}
           <Box sx={{ textAlign: "center", mb: 1.5 }}>
-            <Box
-              sx={{
-                width: 38,
-                height: 38,
-                bgcolor: "#111111",
-                color: "#f0b429",
-                borderRadius: "8px",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 900,
-                fontSize: "1.1rem",
-                mb: 0.8,
-              }}
-            >
-              OX
-            </Box>
-            <Typography
-              variant="h6"
-              fontWeight={900}
-              sx={{ color: "#111", fontSize: "1.05rem", letterSpacing: 0.5 }}
-            >
-              OXEN BURGUER
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{
-                fontWeight: 800,
-                color: "#333",
-                display: "block",
-                letterSpacing: 1,
-              }}
-            >
-              CIERRE FISCAL DE CAJA / TURNO
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{ color: "#666", display: "block", fontSize: "0.7rem", mt: 0.2 }}
-            >
-              Barrio El Recuerdo, Popayán • NIT: 901.458.789-2
-            </Typography>
+            <Typography variant="h6" fontWeight={900} sx={{ color: "#111", fontSize: "1.05rem" }}>{getBusiness().name}</Typography>
+            <Typography variant="caption" sx={{ fontWeight: 800, color: "#333", display: "block" }}>CIERRE DE CAJA</Typography>
           </Box>
 
           <Divider sx={{ my: 1, borderStyle: "dashed", borderColor: "#888" }} />
@@ -402,8 +349,8 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
               <strong>{data.closedBy}</strong>
             </Box>
             <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-              <span>SEDE:</span>
-              <span>Popayán (El Recuerdo)</span>
+              <span>SUCURSAL:</span>
+              <span>{getBranch()?.name}</span>
             </Box>
           </Box>
 
@@ -443,26 +390,12 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
               DESGLOSE POR MEDIO DE PAGO:
             </Typography>
 
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
-              <span>• Efectivo ({data.countCash} trs):</span>
-              <strong>{formatPrice(data.totalCash)}</strong>
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
-              <span>• Bancolombia QR ({data.countBancolombia} trs):</span>
-              <strong>{formatPrice(data.totalBancolombia)}</strong>
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
-              <span>• Nequi ({data.countNequi} trs):</span>
-              <strong>{formatPrice(data.totalNequi)}</strong>
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
-              <span>• Daviplata ({data.countDaviplata} trs):</span>
-              <strong>{formatPrice(data.totalDaviplata)}</strong>
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
-              <span>• Datáfono / Tarjetas ({data.countCard} trs):</span>
-              <strong>{formatPrice(data.totalCard)}</strong>
-            </Box>
+            {paidRows(data).map(([name, n, total]) => (
+              <Box key={name} sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
+                <span>{name} ({n}):</span>
+                <strong>{formatPrice(total)}</strong>
+              </Box>
+            ))}
             {data.totalTransfer > 0 && (
               <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, fontSize: "0.75rem" }}>
                 <span>• Otras Transf ({data.countTransfer} trs):</span>
@@ -563,7 +496,7 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
                 mt: 1.5,
               }}
             >
-              Software POS Oxen v2.0 • Archivo Fiscal Popayán
+              Mesavia POS
             </Typography>
           </Box>
         </Box>
@@ -572,8 +505,8 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
       <DialogActions
         sx={{
           p: 2,
-          bgcolor: "#141419",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
+          bgcolor: "var(--panel)",
+          borderTop: "1px solid var(--line)",
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 1,
@@ -582,7 +515,7 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
         <Button
           onClick={onClose}
           startIcon={<CloseIcon />}
-          sx={{ color: "#888899", textTransform: "none", fontWeight: 700 }}
+          sx={{ color: "var(--muted)", textTransform: "none", fontWeight: 700 }}
         >
           Cerrar
         </Button>
@@ -591,17 +524,17 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
           <Button
             variant="outlined"
             onClick={handleShareWhatsApp}
-            startIcon={<WhatsAppIcon sx={{ color: "#25D366" }} />}
+            startIcon={<WhatsAppIcon sx={{ color: "var(--ok)" }} />}
             sx={{
-              color: "white",
-              borderColor: "rgba(255,255,255,0.15)",
+              color: "var(--ink)",
+              borderColor: "var(--line-strong)",
               textTransform: "none",
               borderRadius: "14px",
               fontWeight: 700,
               fontSize: "0.82rem",
               "&:hover": {
-                borderColor: "#25D366",
-                bgcolor: "rgba(37,211,102,0.1)",
+                borderColor: "var(--ok)",
+                bgcolor: "var(--ok-soft)",
               },
             }}
           >
@@ -611,17 +544,17 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
           <Button
             variant="outlined"
             onClick={handleDownloadPDF}
-            startIcon={<PictureAsPdfIcon sx={{ color: "#ff5252" }} />}
+            startIcon={<PictureAsPdfIcon sx={{ color: "var(--bad)" }} />}
             sx={{
-              color: "#ffffff",
-              borderColor: "rgba(255,82,82,0.4)",
+              color: "var(--ink)",
+              borderColor: "var(--bad)",
               textTransform: "none",
               borderRadius: "14px",
               fontWeight: 800,
               fontSize: "0.82rem",
               "&:hover": {
-                borderColor: "#ff5252",
-                bgcolor: "rgba(255,82,82,0.1)",
+                borderColor: "var(--bad)",
+                bgcolor: "var(--bad-soft)",
               },
             }}
           >
@@ -633,14 +566,14 @@ ${data.notes ? `\nObservaciones: ${data.notes}` : ""}
             onClick={handlePrint}
             startIcon={<PrintIcon />}
             sx={{
-              bgcolor: "#f0b429",
-              color: "#000",
-              fontWeight: 900,
+              bgcolor: "var(--accent)",
+              color: "var(--on-accent)",
+              fontWeight: 800,
               textTransform: "none",
               borderRadius: "14px",
               fontSize: "0.85rem",
               px: 2,
-              "&:hover": { bgcolor: "#e5a93c" },
+              "&:hover": { bgcolor: "var(--accent)" },
             }}
           >
             Imprimir (80mm)

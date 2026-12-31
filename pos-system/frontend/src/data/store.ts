@@ -1,6 +1,8 @@
 // src/data/store.ts
-// Gestión integral de órdenes, mesas, devoluciones, roles y movimiento de caja estilo VectorPOS
-import { queueSale } from "./salesSync.ts";
+// Reglas de mesas, domicilios, ventas, devoluciones y caja. Los datos se guardan y se comparten con sync.ts.
+import { addSale, flushAll, newUid, openSales, putDoc, readDocs, storeSale, syncNow } from "./sync.ts";
+import { api, getBranch, getProfile } from "./session.ts";
+import { byPlace, zonesOf } from "./plano.ts";
 
 export type UserRole = "admin" | "mesero";
 
@@ -16,57 +18,24 @@ export type PaymentMethod =
 export interface UserProfile {
   id: string;
   username: string;
-  email: string;
   name: string;
+  /** El dueño y el administrador ven lo mismo en la caja; `isOwner` abre además las sucursales y el negocio. */
   role: UserRole;
+  isOwner: boolean;
   title: string;
-  canDeleteOrders: boolean;
-  canRefund: boolean;
-  canAccessCuadre: boolean;
-  canCloseShift: boolean;
 }
 
-export const USERS_CATALOG: (UserProfile & { password: string })[] = [
-  {
-    id: "u1",
-    username: "oxenadmin",
-    email: "admin@oxenburguer.com",
-    password: "oxenadmin2026",
-    name: "Administrador General",
-    role: "admin",
-    title: "Administrador General",
-    canDeleteOrders: true,
-    canRefund: true,
-    canAccessCuadre: true,
-    canCloseShift: true,
-  },
-  {
-    id: "u2",
-    username: "mesero1",
-    email: "mesero1@oxenburguer.com",
-    password: "mesero123",
-    name: "Mesero Salón 1",
-    role: "mesero",
-    title: "Mesero de Salón",
-    canDeleteOrders: false,
-    canRefund: false,
-    canAccessCuadre: false,
-    canCloseShift: false,
-  },
-  {
-    id: "u3",
-    username: "mesero2",
-    email: "mesero2@oxenburguer.com",
-    password: "mesero123",
-    name: "Mesero Salón 2",
-    role: "mesero",
-    title: "Mesero de Salón",
-    canDeleteOrders: false,
-    canRefund: false,
-    canAccessCuadre: false,
-    canCloseShift: false,
-  },
-];
+export function getCurrentUser(): UserProfile {
+  const u = getProfile()?.user;
+  return {
+    id: u?.id ?? "",
+    username: u?.username ?? "",
+    name: u?.name ?? "Sin sesión",
+    role: u && u.role !== "waiter" ? "admin" : "mesero",
+    isOwner: u?.role === "owner",
+    title: u?.role === "owner" ? "Dueño" : u?.role === "admin" ? "Administrador" : "Mesero",
+  };
+}
 
 export interface Customer {
   id: string;
@@ -106,6 +75,8 @@ export interface DeliveryOrder {
   soldBy?: string;
   takenBy?: string;
   orderRefId?: string;
+  /** Identificador de la venta que se registra al entregarlo: evita cobrarlo dos veces desde dos equipos. */
+  saleUid: string;
 }
 
 export interface OrderItem {
@@ -115,33 +86,16 @@ export interface OrderItem {
   quantity: number;
 }
 
-export interface CustomerDianData {
-  docType: "CC" | "NIT" | "CE" | "PP" | "CF";
-  docNumber: string;
-  name: string;
-  email: string;
-  phone?: string;
-  address?: string;
-  city?: string;
-}
-
-export interface DianInvoiceData {
-  isElectronic: boolean;
-  dianInvoiceNumber: string;
-  cufe: string;
-  qrCodeUrl: string;
-  validatedAt: string;
-  dianStatus: "VALIDADA" | "PENDIENTE" | "RECHAZADA";
-  customer: CustomerDianData;
-  trackId?: string;
-}
-
 export interface Order {
   id: string;
   /** Identificador único en la base de datos. `id` es el número corto del recibo y puede repetirse otro día. */
   uid?: string;
   items: OrderItem[];
+  /** Total cobrado: productos - descuento + propina + domicilio. */
   total: number;
+  discount?: number;
+  tip?: number;
+  deliveryFee?: number;
   paymentMethod: PaymentMethod;
   amountPaid: number;
   change: number;
@@ -153,14 +107,14 @@ export interface Order {
   refundedAt?: string;
   refundReason?: string;
   refundedBy?: string;
-  dian?: DianInvoiceData;
 }
 
 export interface TableInfo {
   id: number;
   name: string;
-  zone: string;
-  capacity: number;
+  zone?: string;
+  col?: number;
+  row?: number;
 }
 
 export interface TableOrder {
@@ -170,6 +124,8 @@ export interface TableOrder {
   openedAt: string;
   openedBy?: string;
   notes?: string;
+  /** Identificador que tendrá la venta al cobrar la mesa completa: dos equipos no pueden cobrarla dos veces. */
+  saleUid: string;
 }
 
 export interface Expense {
@@ -198,25 +154,23 @@ export interface CashClosing {
   refundsCount: number;
   actualCashCounted: number;
   cashDifference: number;
+  expensesCash: number;
   notes?: string;
 }
 
-export const RESTAURANT_TABLES: TableInfo[] = [
-  { id: 1, name: "Mesa 1", zone: "Salón Principal", capacity: 4 },
-  { id: 2, name: "Mesa 2", zone: "Salón Principal", capacity: 4 },
-  { id: 3, name: "Mesa 3", zone: "Salón Principal", capacity: 6 },
-  { id: 4, name: "Mesa 4", zone: "Salón Principal", capacity: 2 },
-  { id: 5, name: "Mesa 5", zone: "Salón Principal", capacity: 4 },
-  { id: 6, name: "Mesa 6", zone: "Salón Principal", capacity: 6 },
-  { id: 7, name: "Mesa 7", zone: "Salón Principal", capacity: 4 },
-  { id: 8, name: "Mesa 8", zone: "Salón Principal", capacity: 8 },
-];
+/** Nombre de la zona donde salen las mesas quitadas que aún tienen una cuenta por cobrar. */
+export const OUTSIDE = "Fuera del plano";
 
-const TABLES_STORAGE_KEY = "oxen-active-tables";
-const CURRENT_USER_KEY = "oxen-current-user";
-const CLOSINGS_STORAGE_KEY = "oxen-cash-closings";
-const INITIAL_CASH_KEY = "oxen-initial-cash";
-const EXPENSES_STORAGE_KEY = "oxen-expenses";
+/** Mesas de la sucursal activa, por zona y en el orden del plano. Las organiza el dueño. */
+export function getTables(): TableInfo[] {
+  const tables = getBranch()?.tables ?? [];
+  // Un equipo sin internet pudo abrir una mesa que ya se había quitado: se muestra hasta que se cobre.
+  const open = Object.values(getActiveTableOrders()).filter((o) => !tables.some((t) => t.id === o.tableId));
+  return [
+    ...zonesOf(tables).flatMap((z) => tables.filter((t) => t.zone === z).sort(byPlace)),
+    ...open.map((o) => ({ id: o.tableId, name: o.tableName, zone: OUTSIDE })),
+  ];
+}
 
 /** Hora en que empieza un nuevo día de trabajo: una venta a la 1 a. m. pertenece a la noche anterior. */
 const DAY_STARTS_AT_HOUR = 4;
@@ -229,268 +183,63 @@ export function getBusinessDate(now: Date = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** UUID v4. No usa crypto.randomUUID() porque solo existe en HTTPS y en localhost. */
-function generateUid(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
-}
-
 export function generateOrderId(): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `OX-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${Math.floor(100 + Math.random() * 900)}`;
+  return `M-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}-${Math.floor(100 + Math.random() * 900)}`;
 }
 
-// Generador de Consecutivo y CUFE para Facturación Electrónica DIAN
-export function generateDianInvoiceNumber(): string {
-  const counterKey = "oxen-dian-invoice-counter";
-  const current = Number(localStorage.getItem(counterKey) || "1024");
-  const next = current + 1;
-  localStorage.setItem(counterKey, String(next));
-  return `SETP-${next}`;
-}
-
-export function generateCUFE(
-  invoiceNumber: string,
-  timestamp: string,
-  total: number,
-  customerDoc: string
-): string {
-  const raw = `${invoiceNumber}|${timestamp}|${total}|01|9014587892|${customerDoc}|oxen2026dian`;
-  let hash = "";
-  for (let i = 0; i < raw.length; i++) {
-    const charCode = raw.charCodeAt(i);
-    hash += ((charCode * 31 + i * 17) % 256).toString(16).padStart(2, "0");
-  }
-  while (hash.length < 96) {
-    hash += ((hash.length * 37 + 13) % 256).toString(16).padStart(2, "0");
-  }
-  return hash.slice(0, 96);
-}
-
-const AUTH_USER_KEY = "oxen-authenticated-user";
-const CUSTOMERS_KEY = "oxen-customers";
-const DELIVERIES_KEY = "oxen-deliveries";
-
-// ══════════════ SESIÓN Y AUTENTICACIÓN DE USUARIOS ══════════════
-export function loginUser(
-  identifier: string,
-  pass: string
-): { success: boolean; user?: UserProfile; error?: string } {
-  const clean = identifier.trim().toLowerCase();
-  const found = USERS_CATALOG.find(
-    (u) =>
-      u.username.toLowerCase() === clean ||
-      (u.email && u.email.toLowerCase() === clean)
-  );
-
-  if (!found) {
-    return { success: false, error: "Usuario o correo no registrado" };
-  }
-
-  if (found.password !== pass.trim()) {
-    return { success: false, error: "Contraseña incorrecta" };
-  }
-
-  const { password, ...safeProfile } = found;
-  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(safeProfile));
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(safeProfile));
-  return { success: true, user: safeProfile };
-}
-
-export function logoutUser(): void {
-  localStorage.removeItem(AUTH_USER_KEY);
-}
-
-export function getAuthSession(): UserProfile | null {
-  try {
-    const raw = localStorage.getItem(AUTH_USER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function getCurrentUser(): UserProfile {
-  try {
-    const session = getAuthSession();
-    if (session) return session;
-
-    const raw = localStorage.getItem(CURRENT_USER_KEY);
-    if (raw) return JSON.parse(raw);
-
-    const { password, ...defaultUser } = USERS_CATALOG[0];
-    return defaultUser;
-  } catch {
-    const { password, ...defaultUser } = USERS_CATALOG[0];
-    return defaultUser;
-  }
-}
-
-export function setCurrentUser(user: UserProfile): void {
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
-  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-}
-
-// ══════════════ DIRECTORIO DE CLIENTES POPAYÁN ══════════════
-const INITIAL_CUSTOMERS: Customer[] = [
-  {
-    id: "cust-1",
-    name: "Juan Camilo Rodríguez",
-    phone: "3104567890",
-    address: "Cra. 9 # 12-45",
-    neighborhood: "El Recuerdo",
-    notes: "Casa blanca dos pisos, reja negra",
-    ordersCount: 3,
-    lastOrderDate: new Date().toISOString(),
-  },
-  {
-    id: "cust-2",
-    name: "María Fernanda López",
-    phone: "3123456789",
-    address: "Cl. 5 # 18-20 Apto 302",
-    neighborhood: "Los Sauces",
-    notes: "Tocar citófono 302, llevar datáfono",
-    ordersCount: 5,
-    lastOrderDate: new Date().toISOString(),
-  },
-  {
-    id: "cust-3",
-    name: "Alejandro Muñoz",
-    phone: "3148901234",
-    address: "Cra. 6 # 3-15",
-    neighborhood: "Centro Histórico",
-    notes: "Oficina segundo piso",
-    ordersCount: 2,
-    lastOrderDate: new Date().toISOString(),
-  },
-  {
-    id: "cust-4",
-    name: "Daniela Benavides",
-    phone: "3209876543",
-    address: "Cl. 15 # 24-10",
-    neighborhood: "Modelo",
-    notes: "Dejar en portería si demora",
-    ordersCount: 4,
-    lastOrderDate: new Date().toISOString(),
-  },
-];
-
-export function getCustomers(): Customer[] {
-  try {
-    const raw = localStorage.getItem(CUSTOMERS_KEY);
-    if (!raw) {
-      localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(INITIAL_CUSTOMERS));
-      return INITIAL_CUSTOMERS;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return INITIAL_CUSTOMERS;
-  }
-}
+// ══════════════ CLIENTES ══════════════
+export const getCustomers = (): Customer[] => Object.values(readDocs<Customer>("customer"));
 
 export function saveOrUpdateCustomer(
   custData: Omit<Customer, "id" | "ordersCount" | "lastOrderDate"> & { id?: string }
 ): Customer {
-  const customers = getCustomers();
-  const cleanPhone = custData.phone.trim();
-  const cleanName = custData.name.trim();
-
-  const existingIdx = customers.findIndex(
-    (c) =>
-      (cleanPhone && c.phone.trim() === cleanPhone) ||
-      (custData.id && c.id === custData.id) ||
-      (cleanName && c.name.toLowerCase().trim() === cleanName.toLowerCase())
-  );
-
-  if (existingIdx >= 0) {
-    const existing = customers[existingIdx];
-    existing.name = custData.name.trim();
-    existing.phone = custData.phone.trim();
-    existing.address = custData.address.trim();
-    existing.neighborhood = custData.neighborhood.trim();
-    if (custData.notes) existing.notes = custData.notes.trim();
-    existing.ordersCount = (existing.ordersCount || 0) + 1;
-    existing.lastOrderDate = new Date().toISOString();
-    customers[existingIdx] = existing;
-    localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
-    return existing;
-  } else {
-    const newCust: Customer = {
-      id: `CUST-${Date.now().toString().slice(-6)}`,
-      name: custData.name.trim(),
-      phone: custData.phone.trim(),
-      address: custData.address.trim(),
-      neighborhood: custData.neighborhood.trim() || "Popayán",
-      notes: custData.notes ? custData.notes.trim() : undefined,
-      ordersCount: 1,
-      lastOrderDate: new Date().toISOString(),
-    };
-    customers.push(newCust);
-    localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
-    return newCust;
-  }
+  const clean = {
+    name: custData.name.trim(),
+    phone: custData.phone.trim(),
+    address: custData.address.trim(),
+    neighborhood: custData.neighborhood.trim(),
+  };
+  const existing = getCustomers().find((c) => (clean.phone ? c.phone === clean.phone : c.name.toLowerCase() === clean.name.toLowerCase()));
+  const customer: Customer = {
+    ...existing,
+    ...clean,
+    id: existing?.id ?? newUid(),
+    notes: custData.notes?.trim() || existing?.notes,
+    ordersCount: (existing?.ordersCount ?? 0) + 1,
+    lastOrderDate: new Date().toISOString(),
+  };
+  putDoc("customer", customer.id, customer);
+  return customer;
 }
 
-export function searchCustomers(query: string): Customer[] {
-  if (!query || query.trim().length < 2) return [];
-  const q = query.toLowerCase().trim();
-  const customers = getCustomers();
-  return customers.filter(
-    (c) =>
-      c.phone.toLowerCase().includes(q) ||
-      c.name.toLowerCase().includes(q) ||
-      c.address.toLowerCase().includes(q) ||
-      c.neighborhood.toLowerCase().includes(q)
-  );
-}
+/** Borra a un cliente de todos los equipos, por ejemplo si lo pide. */
+export const deleteCustomer = (id: string) => putDoc("customer", id, null);
 
 // ══════════════ GESTIÓN DE DOMICILIOS ══════════════
-export function getDeliveryOrders(): DeliveryOrder[] {
-  try {
-    const raw = localStorage.getItem(DELIVERIES_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
+export const getDeliveryOrders = (): DeliveryOrder[] =>
+  Object.values(readDocs<DeliveryOrder>("delivery")).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-export function saveDeliveryOrder(order: DeliveryOrder): void {
-  const orders = getDeliveryOrders();
-  const idx = orders.findIndex((o) => o.id === order.id);
-  if (idx >= 0) {
-    orders[idx] = order;
-  } else {
-    orders.unshift(order);
-  }
-  localStorage.setItem(DELIVERIES_KEY, JSON.stringify(orders));
-}
+export const saveDeliveryOrder = (order: DeliveryOrder) => putDoc("delivery", order.id, order);
 
 export function updateDeliveryStatus(
   orderId: string,
-  status: "preparacion" | "en_camino" | "entregado" | "cancelado",
+  status: DeliveryOrder["status"],
   assignedDeliveryPerson?: string
 ): DeliveryOrder | null {
-  const orders = getDeliveryOrders();
-  const order = orders.find((o) => o.id === orderId);
-  if (!order) return null;
+  const order = readDocs<DeliveryOrder>("delivery")[orderId];
+  if (!order || order.status === "entregado" || order.status === "cancelado") return null;
 
   order.status = status;
   if (status === "en_camino") {
     order.dispatchedAt = new Date().toISOString();
-    if (assignedDeliveryPerson) {
-      order.assignedDeliveryPerson = assignedDeliveryPerson;
-    }
+    if (assignedDeliveryPerson) order.assignedDeliveryPerson = assignedDeliveryPerson;
   } else if (status === "entregado") {
     order.deliveredAt = new Date().toISOString();
-    if (!order.orderRefId) {
-      order.orderRefId = registerDeliverySale(order).id;
-    }
+    order.orderRefId = registerDeliverySale(order).id;
   }
-  localStorage.setItem(DELIVERIES_KEY, JSON.stringify(orders));
+  saveDeliveryOrder(order);
   return order;
 }
 
@@ -498,14 +247,16 @@ export function updateDeliveryStatus(
 function registerDeliverySale(delivery: DeliveryOrder): Order {
   const sale: Order = {
     id: generateOrderId(),
+    uid: delivery.saleUid,
     items: delivery.items,
+    deliveryFee: delivery.deliveryFee,
     total: delivery.total,
     // Si no se eligió medio de pago, se cobró en la puerta.
     paymentMethod: delivery.paymentMethod === "pendiente" ? "efectivo" : delivery.paymentMethod,
     amountPaid: delivery.total,
     change: 0,
     timestamp: new Date().toISOString(),
-    tableName: `Domicilio ${delivery.deliveryNumber || delivery.orderNumber}`,
+    tableName: `Domicilio ${delivery.orderNumber}`,
     status: "completed",
     soldBy: delivery.soldBy || getCurrentUser().name,
   };
@@ -513,66 +264,52 @@ function registerDeliverySale(delivery: DeliveryOrder): Order {
   return sale;
 }
 
+/** Número corto para dictar. Al azar, porque dos equipos sin internet no pueden llevar una sola cuenta. */
 export function generateDeliveryOrderNumber(): string {
-  const countKey = "oxen-delivery-counter";
-  const cur = Number(localStorage.getItem(countKey) || "100");
-  const next = cur + 1;
-  localStorage.setItem(countKey, String(next));
-  return `DOM-${next}`;
+  const used = new Set(getDeliveryOrders().map((d) => d.orderNumber));
+  let number: string;
+  do number = `DOM-${Math.floor(1000 + Math.random() * 9000)}`;
+  while (used.has(number));
+  return number;
 }
 
-// ══════════════ SALDO INICIAL Y GASTOS ══════════════
-export function getInitialCash(): number {
-  try {
-    const raw = localStorage.getItem(INITIAL_CASH_KEY);
-    return raw !== null ? Number(raw) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-export function setInitialCash(val: number): void {
-  localStorage.setItem(INITIAL_CASH_KEY, String(val));
-}
-
-export function getTodayExpenses(): Expense[] {
-  const today = getBusinessDate();
-  const key = `${EXPENSES_STORAGE_KEY}-${today}`;
-  try {
-    return JSON.parse(localStorage.getItem(key) || "[]");
-  } catch {
-    return [];
-  }
-}
+// ══════════════ GASTOS DEL TURNO ══════════════
+export const getTodayExpenses = (): Expense[] =>
+  Object.values(readDocs<Expense>("expense")).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
 export function addExpense(description: string, amount: number, paymentMethod: "efectivo" | "otros" = "efectivo"): Expense {
-  const today = getBusinessDate();
-  const key = `${EXPENSES_STORAGE_KEY}-${today}`;
-  const expenses = getTodayExpenses();
-
   const expense: Expense = {
-    id: `G-${Date.now().toString().slice(-5)}`,
-    description,
-    amount,
-    paymentMethod,
-    timestamp: new Date().toISOString(),
-    createdBy: getCurrentUser().name,
+    id: newUid(), description, amount, paymentMethod, timestamp: new Date().toISOString(), createdBy: getCurrentUser().name,
   };
-
-  expenses.push(expense);
-  localStorage.setItem(key, JSON.stringify(expenses));
+  putDoc("expense", expense.id, expense);
   return expense;
 }
 
 // ══════════════ MESAS ACTIVAS ══════════════
 export function getActiveTableOrders(): Record<number, TableOrder> {
-  try {
-    const raw = localStorage.getItem(TABLES_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+  const orders = readDocs<TableOrder>("table") as Record<number, TableOrder>;
+  // Si el dueño le cambia el nombre a una mesa con cuenta abierta, la cuenta muestra el nuevo.
+  for (const t of getBranch()?.tables ?? []) if (orders[t.id]) orders[t.id].tableName = t.name;
+  return orders;
 }
+
+/** Suma dos listas de productos. */
+function addItems(a: OrderItem[], b: OrderItem[]): OrderItem[] {
+  const map = new Map(a.map((i) => [i.productId, { ...i }]));
+  for (const i of b) {
+    const cur = map.get(i.productId);
+    if (cur) cur.quantity += i.quantity;
+    else map.set(i.productId, { ...i });
+  }
+  return [...map.values()];
+}
+/** Lo que queda de `a` después de quitar `b`. */
+function subtractItems(a: OrderItem[], b: OrderItem[]): OrderItem[] {
+  return a
+    .map((i) => ({ ...i, quantity: i.quantity - (b.find((x) => x.productId === i.productId)?.quantity ?? 0) }))
+    .filter((i) => i.quantity > 0);
+}
+const units = (items: OrderItem[]) => items.reduce((n, i) => n + i.quantity, 0);
 
 export function saveOrderToTable(
   tableId: number,
@@ -581,115 +318,34 @@ export function saveOrderToTable(
   openedBy?: string,
   notes?: string
 ): void {
-  const activeTables = getActiveTableOrders();
-  const existing = activeTables[tableId];
-
-  if (existing) {
-    const itemMap = new Map<number, OrderItem>();
-    existing.items.forEach((item) => itemMap.set(item.productId, { ...item }));
-
-    newItems.forEach((item) => {
-      if (itemMap.has(item.productId)) {
-        const cur = itemMap.get(item.productId)!;
-        cur.quantity += item.quantity;
-      } else {
-        itemMap.set(item.productId, { ...item });
-      }
-    });
-
-    activeTables[tableId] = {
-      ...existing,
-      items: Array.from(itemMap.values()),
-      notes: notes || existing.notes,
-    };
-  } else {
-    activeTables[tableId] = {
-      tableId,
-      tableName,
-      items: newItems,
-      openedAt: new Date().toISOString(),
-      openedBy: openedBy || getCurrentUser().name,
-      notes,
-    };
-  }
-
-  localStorage.setItem(TABLES_STORAGE_KEY, JSON.stringify(activeTables));
+  const existing = getActiveTableOrders()[tableId];
+  putDoc("table", tableId, existing
+    ? { ...existing, items: addItems(existing.items, newItems), notes: notes || existing.notes }
+    : {
+        tableId, tableName, items: newItems, openedAt: new Date().toISOString(),
+        openedBy: openedBy || getCurrentUser().name, notes, saleUid: newUid(),
+      });
 }
 
-export function clearTableOrder(tableId: number): void {
-  const activeTables = getActiveTableOrders();
-  delete activeTables[tableId];
-  localStorage.setItem(TABLES_STORAGE_KEY, JSON.stringify(activeTables));
-}
+/** Anula la mesa sin cobrarla. El servidor solo lo acepta de un administrador y lo deja registrado. */
+export const clearTableOrder = (tableId: number) => putDoc("table", tableId, null, { reason: "cancelled" });
 
 // ══════════════ OPERACIONES DE MESAS (CAMBIAR / UNIR / DOMICILIO) ══════════════
-export function moveTableOrder(
-  fromTableId: number,
-  toTableId: number,
-  toTableName: string
-): boolean {
-  const activeTables = getActiveTableOrders();
-  const sourceOrder = activeTables[fromTableId];
-  if (!sourceOrder) return false;
-
-  const targetOrder = activeTables[toTableId];
-  if (targetOrder) {
-    // Si la mesa destino ya tiene comanda, combinamos productos
-    const itemMap = new Map<number, OrderItem>();
-    targetOrder.items.forEach((item) => itemMap.set(item.productId, { ...item }));
-    sourceOrder.items.forEach((item) => {
-      if (itemMap.has(item.productId)) {
-        itemMap.get(item.productId)!.quantity += item.quantity;
-      } else {
-        itemMap.set(item.productId, { ...item });
-      }
-    });
-    activeTables[toTableId] = {
-      ...targetOrder,
-      items: Array.from(itemMap.values()),
-      notes: [targetOrder.notes, sourceOrder.notes].filter(Boolean).join(" • "),
-    };
-  } else {
-    activeTables[toTableId] = {
-      ...sourceOrder,
-      tableId: toTableId,
-      tableName: toTableName,
-    };
-  }
-
-  delete activeTables[fromTableId];
-  localStorage.setItem(TABLES_STORAGE_KEY, JSON.stringify(activeTables));
+export function moveTableOrder(fromTableId: number, toTableId: number, toTableName: string): boolean {
+  const tables = getActiveTableOrders();
+  const source = tables[fromTableId];
+  if (!source || fromTableId === toTableId) return false;
+  const target = tables[toTableId];
+  putDoc("table", toTableId, target
+    ? { ...target, items: addItems(target.items, source.items), notes: [target.notes, source.notes].filter(Boolean).join(" • ") }
+    : { ...source, tableId: toTableId, tableName: toTableName });
+  putDoc("table", fromTableId, null, { reason: "moved", ref: `table/${toTableId}` });
   return true;
 }
 
-export function mergeTableOrders(
-  sourceTableId: number,
-  targetTableId: number
-): boolean {
-  const activeTables = getActiveTableOrders();
-  const source = activeTables[sourceTableId];
-  const target = activeTables[targetTableId];
-  if (!source || !target) return false;
-
-  const itemMap = new Map<number, OrderItem>();
-  target.items.forEach((item) => itemMap.set(item.productId, { ...item }));
-  source.items.forEach((item) => {
-    if (itemMap.has(item.productId)) {
-      itemMap.get(item.productId)!.quantity += item.quantity;
-    } else {
-      itemMap.set(item.productId, { ...item });
-    }
-  });
-
-  activeTables[targetTableId] = {
-    ...target,
-    items: Array.from(itemMap.values()),
-    notes: [target.notes, source.notes].filter(Boolean).join(" • "),
-  };
-
-  delete activeTables[sourceTableId];
-  localStorage.setItem(TABLES_STORAGE_KEY, JSON.stringify(activeTables));
-  return true;
+export function mergeTableOrders(sourceTableId: number, targetTableId: number): boolean {
+  const target = getActiveTableOrders()[targetTableId];
+  return !!target && moveTableOrder(sourceTableId, targetTableId, target.tableName);
 }
 
 export function convertTableToDelivery(
@@ -716,20 +372,21 @@ export function convertTableToDelivery(
     name: deliveryData.customerName,
     phone: deliveryData.customerPhone,
     address: deliveryData.customerAddress,
-    neighborhood: deliveryData.neighborhood || "Popayán",
+    neighborhood: deliveryData.neighborhood || "",
     notes: deliveryData.notes,
   });
 
   const deliveryNumber = generateDeliveryOrderNumber();
   const deliveryOrder: DeliveryOrder = {
-    id: `DELIV-${Date.now()}`,
+    id: newUid(),
+    saleUid: newUid(),
     deliveryNumber,
     orderNumber: deliveryNumber,
     customer,
     customerName: deliveryData.customerName.trim(),
     customerPhone: deliveryData.customerPhone.trim(),
     customerAddress: deliveryData.customerAddress.trim(),
-    neighborhood: (deliveryData.neighborhood || "Popayán").trim(),
+    neighborhood: (deliveryData.neighborhood || "").trim(),
     deliveryNotes: deliveryData.notes?.trim(),
     notes: deliveryData.notes?.trim(),
     items: [...tableOrder.items],
@@ -744,7 +401,7 @@ export function convertTableToDelivery(
   };
 
   saveDeliveryOrder(deliveryOrder);
-  clearTableOrder(tableId);
+  putDoc("table", tableId, null, { reason: "moved", ref: `delivery/${deliveryOrder.id}` });
   return deliveryOrder;
 }
 
@@ -754,28 +411,21 @@ export function getOccupiedTablesCount(): number {
 }
 
 // ══════════════ VENTAS / COBROS ══════════════
-export function getTodayOrders(): Order[] {
-  const today = getBusinessDate();
-  const key = `oxen-orders-${today}`;
-  try {
-    return JSON.parse(localStorage.getItem(key) || "[]") as Order[];
-  } catch {
-    return [];
-  }
-}
+/** Ventas desde el último cierre de caja, hechas en cualquier equipo de la sucursal. */
+export const getTodayOrders = (): Order[] => openSales();
 
-export function saveOrder(newOrder: Order): void {
-  const order: Order = { ...newOrder, uid: newOrder.uid || generateUid() };
-  const today = getBusinessDate();
-  const key = `oxen-orders-${today}`;
-  const existing = getTodayOrders();
-  existing.push(order);
-  localStorage.setItem(key, JSON.stringify(existing));
+/** `settleTable`: la venta cobra lo que ya estaba en la mesa. Si no, son productos nuevos y la mesa queda igual. */
+export function saveOrder(newOrder: Order, settleTable = true): void {
+  const table = settleTable && newOrder.tableNumber ? getActiveTableOrders()[newOrder.tableNumber] : undefined;
+  const left = table ? subtractItems(table.items, newOrder.items) : [];
+  const whole = table && !left.length && units(table.items) === units(newOrder.items);
+  const order: Order = { ...newOrder, uid: newOrder.uid || (whole ? table.saleUid : newUid()) };
+  addSale(order);
 
-  if (order.tableNumber) {
-    clearTableOrder(order.tableNumber);
+  // Solo sale de la mesa lo que se cobró: lo demás sigue pendiente.
+  if (table && units(left) < units(table.items)) {
+    putDoc("table", table.tableId, left.length ? { ...table, items: left, saleUid: newUid() } : null, { reason: "paid", ref: order.uid });
   }
-  queueSale(order);
 }
 
 export type ReturnDestination = "mesa" | "mostrador" | "none";
@@ -787,38 +437,24 @@ export interface RefundResult {
   tableInfo?: TableInfo | null;
 }
 
-export function refundOrder(
+/** Necesita internet: el servidor comprueba el permiso y que la caja de esa venta siga abierta. */
+export async function refundOrder(
   orderId: string,
   reason: string,
   refundedBy: string,
   destination: ReturnDestination = "mesa",
   customTableId?: number,
   customTableName?: string
-): RefundResult {
-  const today = getBusinessDate();
-  const key = `oxen-orders-${today}`;
-  const orders = getTodayOrders();
-
-  const index = orders.findIndex((o) => o.id === orderId);
-  if (index === -1) return { success: false };
-
-  const order = orders[index];
-
-  orders[index] = {
-    ...order,
-    status: "refunded",
-    refundedAt: new Date().toISOString(),
-    refundReason: reason,
-    refundedBy,
-  };
-
-  localStorage.setItem(key, JSON.stringify(orders));
-  queueSale(orders[index]);
+): Promise<RefundResult> {
+  const order = getTodayOrders().find((o) => o.id === orderId);
+  if (!order) return { success: false };
+  await flushAll();
+  storeSale(await api<Order>(`/branches/${getBranch()!.id}/sales/${order.uid}/refund`, "POST", { reason }));
 
   // Restaurar a la mesa o al mostrador según la elección
   if (destination === "mesa") {
     const tableId = customTableId || order.tableNumber || 1;
-    const foundTable = RESTAURANT_TABLES.find((t) => t.id === tableId);
+    const foundTable = getTables().find((t) => t.id === tableId);
     const tableName =
       customTableName ||
       order.tableName ||
@@ -840,8 +476,6 @@ export function refundOrder(
         foundTable || {
           id: tableId,
           name: tableName,
-          zone: "Salón Principal",
-          capacity: 4,
         },
     };
   }
@@ -863,12 +497,11 @@ export function refundOrder(
   };
 }
 
-// Resumen del turno / Movimiento de Caja estilo VectorPOS
+// Resumen del turno
 export function getDailySummary() {
   const today = getBusinessDate();
   const orders = getTodayOrders();
   const expenses = getTodayExpenses();
-  const initialCash = getInitialCash();
 
   const completed = orders.filter((o) => o.status === "completed");
   const refunded = orders.filter((o) => o.status === "refunded");
@@ -898,17 +531,16 @@ export function getDailySummary() {
   const expensesOther = expenses.filter(e => e.paymentMethod === "otros").reduce((s, e) => s + e.amount, 0);
   const totalExpenses = expensesCash + expensesOther;
 
-  // Saldo actual en efectivo (Saldo Inicial + Ventas Efectivo - Gastos Efectivo)
-  const currentCashBalance = initialCash + totalCash - expensesCash;
+  // Efectivo que debe haber en el cajón (ventas en efectivo - gastos en efectivo)
+  const currentCashBalance = totalCash - expensesCash;
 
   // Clasificación de ventas
-  const mesasOrders = completed.filter(o => o.tableNumber && o.tableNumber !== 99);
-  const domicilioOrders = completed.filter(o => o.tableNumber === 99 || (o.tableName && o.tableName.toLowerCase().includes("domicilio")));
+  const mesasOrders = completed.filter(o => o.tableNumber);
+  const domicilioOrders = completed.filter(o => !o.tableNumber && o.tableName?.toLowerCase().includes("domicilio"));
   const mostradorOrders = completed.filter(o => !o.tableNumber && (!o.tableName || !o.tableName.toLowerCase().includes("domicilio")));
 
   return {
     date: today,
-    initialCash,
     orders,
     completedOrders: completed,
     refundedOrders: refunded,
@@ -955,55 +587,12 @@ export function getDailySummary() {
 }
 
 // ══════════════ CIERRE DE CAJA / ARQUEO ══════════════
-export function getCashClosings(): CashClosing[] {
-  try {
-    const raw = localStorage.getItem(CLOSINGS_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
+export const getCashClosings = () => api<CashClosing[]>(`/branches/${getBranch()!.id}/closings`);
 
-export function closeCashShift(
-  closedBy: string,
-  initialCash: number,
-  actualCashCounted: number,
-  notes?: string
-): CashClosing {
-  const summary = getDailySummary();
-  const expectedCash = initialCash + summary.totalCash - summary.expensesCash;
-  const cashDifference = actualCashCounted - expectedCash;
-
-  const closing: CashClosing = {
-    id: `CIERRE-${Date.now().toString().slice(-6)}`,
-    closedAt: new Date().toISOString(),
-    closedBy,
-    initialCash,
-    totalSales: summary.totalSales,
-    totalCash: summary.totalCash,
-    totalCard: summary.totalCard,
-    totalBancolombia: summary.totalBancolombia,
-    totalNequi: summary.totalNequi,
-    totalDaviplata: summary.totalDaviplata,
-    totalTransfer: summary.totalTransfer,
-    totalRefunded: summary.totalRefunded,
-    ordersCount: summary.orderCount,
-    refundsCount: summary.refundCount,
-    actualCashCounted,
-    cashDifference,
-    notes,
-  };
-
-  const closings = getCashClosings();
-  closings.unshift(closing);
-  localStorage.setItem(CLOSINGS_STORAGE_KEY, JSON.stringify(closings));
-
-  // Archivar órdenes del día bajo la clave del cierre y resetear
-  const today = getBusinessDate();
-  const shiftKey = `oxen-shift-orders-${closing.id}`;
-  localStorage.setItem(shiftKey, JSON.stringify(summary.orders));
-  localStorage.removeItem(`oxen-orders-${today}`);
-  localStorage.removeItem(`${EXPENSES_STORAGE_KEY}-${today}`);
-
+/** El servidor suma las ventas de todos los equipos y guarda el cierre. Necesita internet. */
+export async function closeCashShift(actualCashCounted: number, notes?: string): Promise<CashClosing> {
+  await flushAll();
+  const closing = await api<CashClosing>(`/branches/${getBranch()!.id}/closings`, "POST", { actualCashCounted, notes });
+  await syncNow();
   return closing;
 }

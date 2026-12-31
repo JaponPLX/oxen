@@ -1,0 +1,34 @@
+/* Mesavia: colores de plaza de mercado. Maracuyá (marca), mora (acción), guayaba (alerta), lulo (dinero que entra). */
+:root, .claro {
+  --bg: #f2eef4; --panel: #ffffff; --sunk: #f6f2f8;
+  --ink: #2a0f2e; --muted: #6b5570; --line: #e4dbe8; --line-strong: #cbbcd1;
+  --accent: #4b1248; --on-accent: #ffffff; --accent-soft: #f0e2f0;
+  --ok: #14713f; --ok-soft: #dcf2df; --bad: #b81f45; --bad-soft: #fbe0e6;
+  --info: #1d5fa8; --info-soft: #dfebfa; --warn: #8f4b00; --warn-soft: #ffe8c9;
+}
+:root {
+  --brand: #ffc629; --on-brand: #2a0f2e; --board: #4b1248; --on-board: #ffffff; --board-line: rgba(255, 255, 255, 0.32);
+}
+:root[data-tema="noche"] {
+  --bg: #1b0a1e; --panel: #2a122e; --sunk: #351a3a;
+  --ink: #fbf3fb; --muted: #c9b2ce; --line: #432449; --line-strong: #654070;
+  --accent: #ffc629; --on-accent: #2a0f2e; --accent-soft: #4c2c3f;
+  --ok: #86dfa2; --ok-soft: #1f4030; --bad: #ff9aac; --bad-soft: #572038;
+  --info: #a5cdff; --info-soft: #233b60; --warn: #ffc07a; --warn-soft: #54371c;
+  --board: #120514;
+}
+html, body, #root { height: 100%; }
+body { font-variant-numeric: tabular-nums; }
+h1, h2, h3, .cifra { font-family: "Gabarito Variable", "Figtree Variable", sans-serif; }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+button:focus-visible, [tabindex]:focus-visible, a:focus-visible { outline: 3px solid var(--info) !important; outline-offset: 2px; }
+.tablero button:focus-visible { outline-color: var(--brand) !important; }
+
+/* La comanda: papel que cuelga de un riel, con el borde rasgado abajo. */
+.riel { height: 12px; border-radius: 6px; background: linear-gradient(#f4eef6, #b9a6bf); position: relative; z-index: 1; flex: none; }
+.comanda {
+  background: var(--panel); color: var(--ink); margin: -5px 10px 0; padding: 22px 18px 30px;
+  --d: 7px;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / calc(2 * var(--d)) var(--d) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--d) + 0.5px) no-repeat;
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

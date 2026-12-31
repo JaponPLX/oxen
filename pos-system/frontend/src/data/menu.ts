@@ -1,5 +1,6 @@
-// src/data/menu.ts
-// Catálogo de productos de Oxen con descripciones, categorías e imágenes de alta calidad
+// Menú del negocio (se edita en Administración) y formato del dinero.
+// Todos los valores se guardan en enteros: pesos en Colombia, centavos o peniques donde la moneda los usa.
+import { api, getBusiness } from "./session.ts";
 
 export interface Product {
   id: number;
@@ -8,498 +9,60 @@ export interface Product {
   category: string;
   image: string;
   description: string;
+  available: boolean;
 }
 
-export const CATEGORIES = [
-  { id: "burgers", name: "Hamburguesas", icon: "🍔", menuCode: "Menu 01" },
-  { id: "sandwiches", name: "Sándwiches", icon: "🥪", menuCode: "Menu 02" },
-  { id: "hotdogs", name: "Hot Dogs", icon: "🌭", menuCode: "Menu 03" },
-  { id: "salchipapas", name: "Salchipapas", icon: "🍟", menuCode: "Menu 04" },
-  { id: "adiciones", name: "Adiciones", icon: "➕", menuCode: "Menu 05" },
-  { id: "especiales", name: "Especiales", icon: "⭐", menuCode: "Menu 05" },
-  { id: "bebidas", name: "Bebidas", icon: "🥤", menuCode: "Menu 06" },
-  { id: "cervezas", name: "Cervezas", icon: "🍺", menuCode: "Menu 06" },
+const MENU_KEY = "mesavia-menu";
+
+export function getMenu(): Product[] {
+  try {
+    return JSON.parse(localStorage.getItem(MENU_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+export async function loadMenu(): Promise<void> {
+  localStorage.setItem(MENU_KEY, JSON.stringify(await api<Product[]>("/products")));
+}
+export const clearMenu = () => localStorage.removeItem(MENU_KEY);
+
+const ICONS: [RegExp, string][] = [
+  [/alit|pollo|chicken|wing/i, "🍗"], [/hambur|burger/i, "🍔"], [/s[aá]nd|arepa/i, "🥪"], [/hot|perro/i, "🌭"], [/papa|fries/i, "🍟"],
+  [/pizza/i, "🍕"], [/cerve|beer/i, "🍺"], [/caf[eé]|coffee/i, "☕"], [/bebid|drink|gaseos|jugo/i, "🥤"], [/postre|dessert|pan|bakery/i, "🍰"],
+  [/sopa|soup|caldo/i, "🍲"], [/ensal|salad/i, "🥗"], [/adici|extra/i, "➕"],
 ];
 
-export const MENU_TABS = [
-  { id: "burgers", label: "Menu 01", title: "Burgers" },
-  { id: "sandwiches", label: "Menu 02", title: "Sandwiches" },
-  { id: "hotdogs", label: "Menu 03", title: "Hot Dogs" },
-  { id: "salchipapas", label: "Menu 04", title: "Salchipapas" },
-  { id: "adiciones", label: "Menu 05", title: "Adiciones" },
-  { id: "bebidas", label: "Menu 06", title: "Bebidas" },
-];
-
-export const MENU: Product[] = [
-  // ═══════ HAMBURGUESAS ═══════
-  {
-    id: 1,
-    name: "Dali",
-    price: 31000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=400&h=400&fit=crop",
-    description: "Carne artesanal 150g, queso cheddar fundido, tocineta crocante y cebolla caramelizada.",
-  },
-  {
-    id: 2,
-    name: "Botero",
-    price: 31000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1550547660-d9450f859349?w=400&h=400&fit=crop",
-    description: "Doble carne jugosa 300g, queso mozzarella fundido, tocineta ahumada y salsa BBQ Oxen.",
-  },
-  {
-    id: 3,
-    name: "Frida",
-    price: 30000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1586190848861-99aa4a171e90?w=400&h=400&fit=crop",
-    description: "Pechuga crispy crocante, queso crema suave, tomate fresco, lechuga y mayonesa de la casa.",
-  },
-  {
-    id: 4,
-    name: "Ozzy",
-    price: 30000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1572802419224-296b0aeee0d9?w=400&h=400&fit=crop",
-    description: "Carne Angus premium, queso americano, aros de cebolla crocantes y salsa ahumada.",
-  },
-  {
-    id: 5,
-    name: "Sabina",
-    price: 32000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1553979459-d2229ba7433b?w=400&h=400&fit=crop",
-    description: "Carne de res seleccionada, champiñones salteados en mantequilla fina y queso provolone.",
-  },
-  {
-    id: 6,
-    name: "Mercury",
-    price: 32000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?w=400&h=400&fit=crop",
-    description: "Carne 150g, queso azul fundido, tocineta dulce caramelizada y reducción de vino tinto.",
-  },
-  {
-    id: 7,
-    name: "Recco",
-    price: 33000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1565299507177-b0ac66763828?w=400&h=400&fit=crop",
-    description: "Carne artesanal, pulled pork desmechado en BBQ, queso mozzarella y salsa tártara.",
-  },
-  {
-    id: 8,
-    name: "Ox Tradicional",
-    price: 28500,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1551782450-17144efb9c50?w=400&h=400&fit=crop",
-    description: "La receta clásica: carne 150g, lechuga, tomate fresco, queso doble crema y papas ripio.",
-  },
-  {
-    id: 9,
-    name: "Picasso",
-    price: 31000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=400&h=400&fit=crop",
-    description: "Carne de res premium, queso gouda fundido, jamón serrano y aderezo artesanal de la casa.",
-  },
-  {
-    id: 10,
-    name: "Bowie",
-    price: 30000,
-    category: "burgers",
-    image: "https://images.unsplash.com/photo-1608767221000-ba8df7a86e6c?w=400&h=400&fit=crop",
-    description: "Carne Angus, jalapeños salteados en mantequilla, queso cheddar y guacamole artesanal.",
-  },
-
-  // ═══════ SÁNDWICHES ═══════
-  {
-    id: 11,
-    name: "Monet",
-    price: 33000,
-    category: "sandwiches",
-    image: "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=400&h=400&fit=crop",
-    description: "Lomo de cerdo glaseado en salsa dulce de la casa, queso mozzarella y vegetales frescos.",
-  },
-  {
-    id: 12,
-    name: "Da Vinci",
-    price: 32000,
-    category: "sandwiches",
-    image: "https://images.unsplash.com/photo-1554433607-66b5a31b6838?w=400&h=400&fit=crop",
-    description: "Pechuga de pollo desmechada con crema especial, queso mozzarella gratinado y tocineta.",
-  },
-  {
-    id: 13,
-    name: "Marquez",
-    price: 32000,
-    category: "sandwiches",
-    image: "https://images.unsplash.com/photo-1539252554453-80ab65ce3586?w=400&h=400&fit=crop",
-    description: "Carne de res desmechada en su jugo, queso cheddar y salsa criolla en pan rústico.",
-  },
-
-  // ═══════ HOT DOGS ═══════
-  {
-    id: 14,
-    name: "Sinatra",
-    price: 29500,
-    category: "hotdogs",
-    image: "https://images.unsplash.com/photo-1612392062126-2f5b4bfad0e0?w=400&h=400&fit=crop",
-    description: "Salchicha americana premium, tocineta crocante, queso mozzarella fundido y papas ripio.",
-  },
-  {
-    id: 15,
-    name: "Presley",
-    price: 28500,
-    category: "hotdogs",
-    image: "https://images.unsplash.com/photo-1619740455993-9e612b1af08a?w=400&h=400&fit=crop",
-    description: "Salchicha tradicional seleccionada, queso derretido, cebolla crispy y salsa de maíz tierno.",
-  },
-  {
-    id: 16,
-    name: "La del Buey",
-    price: 30000,
-    category: "hotdogs",
-    image: "https://images.unsplash.com/photo-1496502176016-47c2b7a84c5c?w=400&h=400&fit=crop",
-    description: "Salchicha ranchera, queso cheddar caliente, guacamole artesanal fresco y pico de gallo.",
-  },
-  {
-    id: 17,
-    name: "Man Ray",
-    price: 28000,
-    category: "hotdogs",
-    image: "https://images.unsplash.com/photo-1613145997970-db84a7975fbb?w=400&h=400&fit=crop",
-    description: "Salchicha americana en pan artesanal, pulled pork desmechado en BBQ y queso fundido.",
-  },
-  {
-    id: 18,
-    name: "Neruda",
-    price: 28000,
-    category: "hotdogs",
-    image: "https://images.unsplash.com/photo-1605888969139-42cca4308aa2?w=400&h=400&fit=crop",
-    description: "Salchicha premium, suave queso crema, tocineta crujiente y variedad de salsas de la casa.",
-  },
-
-  // ═══════ SALCHIPAPAS ═══════
-  {
-    id: 19,
-    name: "Ox Salvaje (Personal)",
-    price: 34500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1630384060421-cb20d0e0649d?w=400&h=400&fit=crop",
-    description: "Papas francesas doradas, salchicha americana, costilla carnuda, tocineta y queso fundido.",
-  },
-  {
-    id: 20,
-    name: "Ox Salvaje (Para dos)",
-    price: 51500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1630384060421-cb20d0e0649d?w=400&h=400&fit=crop",
-    description: "Porción doble: papas francesas, salchicha americana, costilla carnuda, tocineta y queso.",
-  },
-  {
-    id: 21,
-    name: "Ox Ranchero (Personal)",
-    price: 34000,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1585109649139-366815a0d713?w=400&h=400&fit=crop",
-    description: "Papas rústicas con piel, salchicha ranchera picada, maíz dulce, madurito y queso mozzarella.",
-  },
-  {
-    id: 22,
-    name: "Ox Ranchero (Para dos)",
-    price: 51500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1585109649139-366815a0d713?w=400&h=400&fit=crop",
-    description: "Porción para compartir: papas rústicas, salchicha ranchera, maíz tierno, madurito y queso.",
-  },
-  {
-    id: 23,
-    name: "Ox Mexicana (Personal)",
-    price: 34000,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=400&h=400&fit=crop",
-    description: "Papas francesas, carne molida especiada, guacamole, pico de gallo fresco y queso cheddar.",
-  },
-  {
-    id: 24,
-    name: "Ox Mexicana (Para dos)",
-    price: 51500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=400&h=400&fit=crop",
-    description: "Porción doble con abundante carne molida sazonada, guacamole, pico de gallo y queso cheddar.",
-  },
-  {
-    id: 25,
-    name: "Ox Rústica (Personal)",
-    price: 32500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1576107232684-1279f390859f?w=400&h=400&fit=crop",
-    description: "Papas en cascos con piel, salchicha premium, tocineta ahumada y abundante queso caliente.",
-  },
-  {
-    id: 26,
-    name: "Ox Rústica (Para dos)",
-    price: 50000,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1576107232684-1279f390859f?w=400&h=400&fit=crop",
-    description: "Porción doble: papas en cascos, salchicha premium, tocineta crujiente y queso fundido.",
-  },
-  {
-    id: 27,
-    name: "Ox Fusión (Personal)",
-    price: 33500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=400&h=400&fit=crop",
-    description: "Papas francesas, pollo en crema suave, salchicha americana, tocineta y queso gratinado.",
-  },
-  {
-    id: 28,
-    name: "Ox Fusión (Para dos)",
-    price: 50500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=400&h=400&fit=crop",
-    description: "Porción doble: papas francesas, pechuga cremosa, salchicha americana, tocineta y queso.",
-  },
-  {
-    id: 29,
-    name: "Ox Parrillera (Personal)",
-    price: 35000,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1598679253544-2c97992403ea?w=400&h=400&fit=crop",
-    description: "Papas francesas, trozos de carne asada, chorizo parrillero y chimichurri artesanal Oxen.",
-  },
-  {
-    id: 30,
-    name: "Ox Parrillera (Para dos)",
-    price: 52500,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1598679253544-2c97992403ea?w=400&h=400&fit=crop",
-    description: "Porción doble: papas francesas, trozos de carne asada jugosa, chorizo y chimichurri.",
-  },
-  {
-    id: 31,
-    name: "Mega Ox (Familiar)",
-    price: 141000,
-    category: "salchipapas",
-    image: "https://images.unsplash.com/photo-1626645738196-c2a7c87a8f58?w=400&h=400&fit=crop",
-    description: "Bandeja gigante para 4-5 personas con todas las carnes de la casa, maíz, tocineta y queso.",
-  },
-
-  // ═══════ ADICIONES ═══════
-  {
-    id: 32,
-    name: "Pulled Pork",
-    price: 15000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1529193591184-b1d58069ecdd?w=400&h=400&fit=crop",
-    description: "Porción extra de cerdo ahumado desmechado en reducción de BBQ artesanal.",
-  },
-  {
-    id: 33,
-    name: "Costilla Carnuda",
-    price: 16000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1544025162-d76694265947?w=400&h=400&fit=crop",
-    description: "Porción de costillitas de cerdo jugosas y tiernas glaseadas a fuego lento.",
-  },
-  {
-    id: 34,
-    name: "Res Desmechada",
-    price: 16000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1588168333986-5078d3ae3976?w=400&h=400&fit=crop",
-    description: "Carne de res suave cocinada lentamente con hierbas y especias finas.",
-  },
-  {
-    id: 35,
-    name: "Carne Angus",
-    price: 13000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1558030006-450675393462?w=400&h=400&fit=crop",
-    description: "Medallón extra de carne Angus 150g a la parrilla con término jugoso.",
-  },
-  {
-    id: 36,
-    name: "Pollo Cremoso",
-    price: 12000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1532550907401-a500c9a57435?w=400&h=400&fit=crop",
-    description: "Pechuga de pollo desmechada en crema suave con hierbas frescas.",
-  },
-  {
-    id: 37,
-    name: "Tocineta",
-    price: 8000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1528607929212-2636ec44253e?w=400&h=400&fit=crop",
-    description: "Tiras crujientes de tocineta ahumada seleccionada de primera calidad.",
-  },
-  {
-    id: 38,
-    name: "Salchicha Americana",
-    price: 9000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1612392062126-2f5b4bfad0e0?w=400&h=400&fit=crop",
-    description: "Porción de salchicha americana dorada en rodajas perfecta para acompañar.",
-  },
-  {
-    id: 39,
-    name: "Salchicha Ranchera",
-    price: 13000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1619740455993-9e612b1af08a?w=400&h=400&fit=crop",
-    description: "Porción de auténtica salchicha ranchera ahumada y dorada al momento.",
-  },
-  {
-    id: 40,
-    name: "Adición Queso",
-    price: 5500,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1486297678162-eb2a19b0a32d?w=400&h=400&fit=crop",
-    description: "Porción de queso mozzarella o cheddar derretido extra.",
-  },
-  {
-    id: 41,
-    name: "Papa Francesa",
-    price: 7000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=400&h=400&fit=crop",
-    description: "Porción individual de papas francesas crocantes y sazonadas.",
-  },
-  {
-    id: 42,
-    name: "Maíz Tierno",
-    price: 6000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1551754655-cd27e38d2076?w=400&h=400&fit=crop",
-    description: "Maíz dulce desgranado salteado en mantequilla de hierbas.",
-  },
-  {
-    id: 43,
-    name: "Guacamole",
-    price: 5500,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1600335895229-6e75511892c8?w=400&h=400&fit=crop",
-    description: "Guacamole artesanal recién preparado con aguacate fresco y gotas de limón.",
-  },
-  {
-    id: 44,
-    name: "Pico de Gallo",
-    price: 5500,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1560391564-7a26afdfc8e0?w=400&h=400&fit=crop",
-    description: "Tomate, cebolla morada, cilantro y toque de limón fresco.",
-  },
-  {
-    id: 45,
-    name: "Topping Maduro",
-    price: 6000,
-    category: "adiciones",
-    image: "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=400&h=400&fit=crop",
-    description: "Plátano maduro en cubitos caramelizados dorados al punto.",
-  },
-
-  // ═══════ ESPECIALES ═══════
-  {
-    id: 46,
-    name: "Show de Queso",
-    price: 14000,
-    category: "especiales",
-    image: "https://images.unsplash.com/photo-1618164435735-413d3b066c9a?w=400&h=400&fit=crop",
-    description: "Cascada de queso fundido caliente servido directamente sobre tu plato.",
-  },
-  {
-    id: 47,
-    name: "Cama de Queso",
-    price: 11000,
-    category: "especiales",
-    image: "https://images.unsplash.com/photo-1486297678162-eb2a19b0a32d?w=400&h=400&fit=crop",
-    description: "Base generosa de queso mozzarella gratinado al horno sobre tus papas.",
-  },
-  {
-    id: 48,
-    name: "Extra Oxen",
-    price: 16000,
-    category: "especiales",
-    image: "https://images.unsplash.com/photo-1626645738196-c2a7c87a8f58?w=400&h=400&fit=crop",
-    description: "Combinación de tocineta crocante, queso fundido y carne desmechada.",
-  },
-
-  // ═══════ BEBIDAS ═══════
-  {
-    id: 49,
-    name: "Gaseosa Personal",
-    price: 6000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1581006852262-e4307cf6283a?w=400&h=400&fit=crop",
-    description: "Coca-Cola, Cuatro, Sprite o Manzana presentación personal 350ml fría.",
-  },
-  {
-    id: 50,
-    name: "Hit Personal",
-    price: 6000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1534353473418-4cfa6c56fd38?w=400&h=400&fit=crop",
-    description: "Jugo Hit en sabores mora, mango o lulo en botella personal 300ml.",
-  },
-  {
-    id: 51,
-    name: "Soda Bretaña",
-    price: 6000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1625772299848-391b6a87d7b3?w=400&h=400&fit=crop",
-    description: "Soda refrescante Bretaña 300ml servida con hielo y limón.",
-  },
-  {
-    id: 52,
-    name: "Agua en Botella",
-    price: 4000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1548839140-29a749e1cf4d?w=400&h=400&fit=crop",
-    description: "Agua mineral pura 500ml sin gas refrescante.",
-  },
-  {
-    id: 53,
-    name: "Gaseosa 1.5L",
-    price: 11000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=400&h=400&fit=crop",
-    description: "Botella familiar de 1.5 litros ideal para compartir en la mesa.",
-  },
-  {
-    id: 54,
-    name: "Coca-Cola 1.5L",
-    price: 11000,
-    category: "bebidas",
-    image: "https://images.unsplash.com/photo-1629203851122-3726ecdf080e?w=400&h=400&fit=crop",
-    description: "Coca-Cola original en presentación 1.5 litros familiar fría.",
-  },
-
-  // ═══════ CERVEZAS ═══════
-  {
-    id: 55,
-    name: "Club Colombia",
-    price: 8000,
-    category: "cervezas",
-    image: "https://images.unsplash.com/photo-1608270586620-248524c67de9?w=400&h=400&fit=crop",
-    description: "Cerveza Club Colombia Dorada o Roja bien fría en botella 330ml.",
-  },
-  {
-    id: 56,
-    name: "Corona Extra",
-    price: 10000,
-    category: "cervezas",
-    image: "https://images.unsplash.com/photo-1613885553754-aa9262dc40a3?w=400&h=400&fit=crop",
-    description: "Cerveza Corona Extra mexicana servida con rodaja de limón.",
-  },
-];
+export function getCategories(): { id: string; name: string; icon: string }[] {
+  return [...new Set(getMenu().map((p) => p.category))].map((c) => ({
+    id: c, name: c, icon: ICONS.find(([r]) => r.test(c))?.[1] ?? "🍽️",
+  }));
+}
 
 export function formatPrice(price: number): string {
+  const { currency, decimals } = getBusiness();
   return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
-    minimumFractionDigits: 0,
-  }).format(price);
+    style: "currency", currency, currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+  }).format(price / 10 ** decimals);
 }
+
+/** Convierte lo que escribe la persona ("12,50") al entero que se guarda (1250). Devuelve null si no es un valor. */
+export function parseMoney(text: string): number | null {
+  const { decimals } = getBusiness();
+  let clean = text.trim().replace(/[^\d.,]/g, "");
+  if (decimals === 0) clean = clean.replace(/[.,]/g, "");
+  else clean = clean.replace(/[.,](?=\d{3}(\D|$))/g, "").replace(",", ".");
+  if (!/^\d+(\.\d*)?$/.test(clean)) return null;
+  const value = Math.round(Number(clean) * 10 ** decimals);
+  return value <= 2_000_000_000 ? value : null;
+}
+export const moneyText = (value: number) => {
+  const { decimals } = getBusiness();
+  return (value / 10 ** decimals).toFixed(decimals);
+};
+
+/** Impuesto que ya viene dentro del precio. La propina no lo lleva. */
+export const includedTax = (total: number, tip = 0) => {
+  const { taxRate } = getBusiness();
+  return Math.round(((total - tip) * taxRate) / (100 + taxRate));
+};

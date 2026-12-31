@@ -2,8 +2,10 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#ffc629" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>POS - Restaurante Oxen</title>
+    <title>Mesavia</title>
     <style>
       @media print {
         @page {
@@ -31,11 +33,11 @@
           display: none !important;
         }
         /* Ocultar diálogos que no contengan recibos ni reportes */
-        .MuiDialog-root:not(:has(#oxen-printable-receipt)):not(:has(#oxen-printable-shift-report)) {
+        .MuiDialog-root:not(:has(#printable-receipt)):not(:has(#printable-shift-report)) {
           display: none !important;
         }
-        .MuiDialog-root:has(#oxen-printable-receipt),
-        .MuiDialog-root:has(#oxen-printable-shift-report) {
+        .MuiDialog-root:has(#printable-receipt),
+        .MuiDialog-root:has(#printable-shift-report) {
           position: static !important;
           display: block !important;
           margin: 0 !important;
@@ -64,8 +66,8 @@
           margin: 0 !important;
           background: #ffffff !important;
         }
-        #oxen-printable-receipt,
-        #oxen-printable-shift-report {
+        #printable-receipt,
+        #printable-shift-report {
           display: block !important;
           visibility: visible !important;
           position: static !important;

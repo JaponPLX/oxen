@@ -40,11 +40,15 @@ import DeliveryDiningIcon from "@mui/icons-material/DeliveryDining";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import PhoneIcon from "@mui/icons-material/Phone";
-import { MENU, CATEGORIES, MENU_TABS, formatPrice, Product } from "../data/menu";
+import { getMenu, getCategories, formatPrice, Product } from "../data/menu";
+import { getBusiness } from "../data/session";
+import { newUid } from "../data/sync";
+import { useStoreVersion } from "../data/useStore";
 import {
   OrderItem,
   TableInfo,
-  RESTAURANT_TABLES,
+  getTables,
+  PaymentMethod,
   getActiveTableOrders,
   saveOrderToTable,
   UserProfile,
@@ -52,11 +56,12 @@ import {
   getCustomers,
   saveDeliveryOrder,
   generateDeliveryOrderNumber,
-  generateOrderId,
   Customer,
   DeliveryOrder,
 } from "../data/store";
-import Payment from "./Payment";
+import { Board, boardMain, boardSide, Cut, Empty, Line, TableTop, tableText, Ticket, tint, TINT_INK } from "./ui";
+import { zonesOf } from "../data/plano";
+import Payment, { METHODS } from "./Payment";
 import ReceiptModal, { ReceiptData } from "./ReceiptModal";
 
 interface POSProps {
@@ -77,14 +82,19 @@ export default function POS({
   onClearInitialTable,
   onNavigateToMesas,
 }: POSProps) {
-  const [activeMenuTab, setActiveMenuTab] = useState("burgers");
-  const [activeCategory, setActiveCategory] = useState("burgers");
+  useStoreVersion();
+  const MENU = getMenu().filter((p) => p.available);
+  const CATEGORIES = getCategories();
+  const { paymentMethods, deliveryFees, taxName, taxRate } = getBusiness();
+  const [chosenCategory, setActiveCategory] = useState("");
+  // Sin categoría elegida se ve todo el menú, agrupado.
+  const activeCategory = CATEGORIES.some((c) => c.id === chosenCategory) ? chosenCategory : "";
   const [searchQuery, setSearchQuery] = useState("");
   const [cart, setCart] = useState<OrderItem[]>(initialCart || []);
   const [selectedTable, setSelectedTable] = useState<TableInfo | null>(
     initialTable || null
   );
-  const [guestsCount, setGuestsCount] = useState<number>(2);
+  const activeTablesMap = getActiveTableOrders();
   const [includeTip, setIncludeTip] = useState(false);
   const [discountPercent, setDiscountPercent] = useState<number>(0);
 
@@ -101,12 +111,10 @@ export default function POS({
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [custAddress, setCustAddress] = useState("");
-  const [custNeighborhood, setCustNeighborhood] = useState("El Recuerdo");
+  const [custNeighborhood, setCustNeighborhood] = useState("");
   const [custNotes, setCustNotes] = useState("");
-  const [deliveryFee, setDeliveryFee] = useState<number>(4000);
-  const [deliveryPaymentMethod, setDeliveryPaymentMethod] = useState<
-    "efectivo" | "nequi" | "bancolombia" | "daviplata" | "tarjeta"
-  >("efectivo");
+  const [deliveryFee, setDeliveryFee] = useState<number>(deliveryFees[0] ?? 0);
+  const [deliveryPaymentMethod, setDeliveryPaymentMethod] = useState<PaymentMethod>(paymentMethods[0] as PaymentMethod);
   const [customerSuggestions, setCustomerSuggestions] = useState<Customer[]>([]);
 
   const handleCustomerPhoneChange = (val: string) => {
@@ -139,23 +147,23 @@ export default function POS({
       return;
     }
 
-    // 1. Guardar cliente en directorio persistente de Popayán
+    // 1. Guardar cliente en el directorio
     const savedCust = saveOrUpdateCustomer({
       name: custName.trim(),
       phone: custPhone.trim(),
       address: custAddress.trim(),
-      neighborhood: custNeighborhood.trim() || "Popayán",
+      neighborhood: custNeighborhood.trim(),
       notes: custNotes.trim() || undefined,
     });
 
     // 2. Crear y guardar orden de domicilio
-    const orderId = generateOrderId();
     const deliveryNum = generateDeliveryOrderNumber();
     const fee = Number(deliveryFee) || 0;
     const deliveryTotal = subtotal + fee;
 
     const deliveryOrder: DeliveryOrder = {
-      id: orderId,
+      id: newUid(),
+      saleUid: newUid(),
       orderNumber: deliveryNum,
       deliveryNumber: deliveryNum,
       customer: savedCust,
@@ -183,9 +191,9 @@ export default function POS({
     setCustName("");
     setCustPhone("");
     setCustAddress("");
-    setCustNeighborhood("El Recuerdo");
+    setCustNeighborhood("");
     setCustNotes("");
-    setDeliveryFee(4000);
+    setDeliveryFee(deliveryFees[0] ?? 0);
     clearCart();
     setToastMessage(`Domicilio #${deliveryNum} registrado y enviado a cocina. Cliente guardado.`);
     onOrderComplete();
@@ -203,22 +211,10 @@ export default function POS({
     }
   }, [initialCart]);
 
-  // Manejo de tabs superiores (Menu 01 - Menu 06)
-  const handleSelectMenuTab = (tabId: string) => {
-    setActiveMenuTab(tabId);
-    setActiveCategory(tabId);
-    setSearchQuery("");
-  };
-
   // Manejo de categorías (Pills)
   const handleSelectCategory = (catId: string) => {
     setActiveCategory(catId);
     setSearchQuery("");
-    // Sincronizar tab si coincide
-    const matchedTab = MENU_TABS.find((t) => t.id === catId);
-    if (matchedTab) {
-      setActiveMenuTab(catId);
-    }
   };
 
   // Filtrado de productos
@@ -230,7 +226,7 @@ export default function POS({
           p.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
           p.description.toLowerCase().includes(searchQuery.toLowerCase())
       )
-    : MENU.filter((p) => p.category === activeCategory);
+    : MENU.filter((p) => !activeCategory || p.category === activeCategory);
 
   // Carrito / Comanda
   const addToCart = (product: Product) => {
@@ -265,10 +261,6 @@ export default function POS({
         )
         .filter((item) => item.quantity > 0)
     );
-  };
-
-  const removeFromCart = (productId: number) => {
-    setCart((prev) => prev.filter((item) => item.productId !== productId));
   };
 
   const clearCart = () => {
@@ -321,1064 +313,149 @@ export default function POS({
     onOrderComplete();
   };
 
-  const isMesero = currentUser.role === "mesero";
-  const activeTablesMap = getActiveTableOrders();
 
-  // Nombre de categoría actual
-  const currentCategoryObj = CATEGORIES.find((c) => c.id === activeCategory);
-  const categoryTitle = isSearching
-    ? `Resultados para "${searchQuery}" (${filteredProducts.length})`
-    : currentCategoryObj
-    ? currentCategoryObj.name
-    : "Productos";
+  const units = cart.reduce((n, i) => n + i.quantity, 0);
+  const tables = getTables();
+  const zones = zonesOf(tables as { zone: string }[]);
+  const openTable = selectedTable && activeTablesMap[selectedTable.id];
+  const groups = CATEGORIES.map((c, index) => ({ ...c, color: tint(index), products: filteredProducts.filter((p) => p.category === c.id) })).filter((g) => g.products.length);
+  const closeDrawer = () => setMobileCartDrawerOpen(false);
 
-  const renderOrderPanel = (isDrawer = false) => (
-    <>
-      {/* Cabecera de la Orden */}
-      <Box sx={{ mb: 2 }}>
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-          }}
-        >
-          <Box>
-            <Typography
-              variant="h6"
-              fontWeight={900}
-              sx={{ color: "white", fontSize: "1.2rem", letterSpacing: 0.3 }}
-            >
-              Order #{selectedTable ? selectedTable.id : "123"}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{ color: "#777788", fontWeight: 600, display: "block" }}
-            >
-              Order Details
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#f0b429", fontWeight: 700 }}>
-              por {currentUser.name} • {selectedTable ? selectedTable.name : "Mostrador"}
-            </Typography>
+  const renderOrder = (drawer = false) => (
+    <Board
+      drawer={drawer}
+      actions={
+        <>
+          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
+            <Button sx={{ ...boardSide, minHeight: 46 }} disabled={!units} onClick={() => { closeDrawer(); handleSendToTableClick(); }}>
+              {selectedTable ? `Enviar a ${selectedTable.name}` : "Enviar a mesa"}
+            </Button>
+            <Button sx={{ ...boardSide, minHeight: 46 }} disabled={!units} onClick={() => { closeDrawer(); setShowDeliveryModal(true); }}>Domicilio</Button>
           </Box>
-
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            {cart.length > 0 && (
-              <>
-                <Tooltip title="Imprimir / Ver Pre-Cuenta o Ticket">
-                  <IconButton
-                    size="small"
-                    onClick={handlePreviewReceipt}
-                    sx={{
-                      color: "#f0b429",
-                      bgcolor: "rgba(240,180,41,0.12)",
-                      border: "1px solid rgba(240,180,41,0.3)",
-                      p: 0.5,
-                      "&:hover": { bgcolor: "rgba(240,180,41,0.25)" },
-                    }}
-                  >
-                    <ReceiptLongIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Tooltip>
-                <Button
-                  size="small"
-                  onClick={clearCart}
-                  sx={{
-                    color: "#ff5252",
-                    fontSize: "0.72rem",
-                    textTransform: "none",
-                    fontWeight: 700,
-                    p: 0.2,
-                    "&:hover": { bgcolor: "transparent", color: "#ff1744" },
-                  }}
-                >
-                  Clear All
-                </Button>
-              </>
-            )}
-
-            {isDrawer && (
-              <IconButton
-                size="small"
-                onClick={() => setMobileCartDrawerOpen(false)}
-                sx={{
-                  color: "#aaa",
-                  bgcolor: "rgba(255,255,255,0.06)",
-                  p: 0.6,
-                  borderRadius: "10px",
-                  "&:hover": { color: "white", bgcolor: "rgba(255,255,255,0.15)" },
-                }}
-              >
-                <CloseIcon sx={{ fontSize: 18 }} />
-              </IconButton>
-            )}
-          </Box>
-        </Box>
-      </Box>
-
-      {/* ═══════ LISTA DE ITEMS EN LA COMANDA ═══════ */}
-      <Box
-        sx={{
-          flex: 1,
-          overflowY: "auto",
-          pr: 0.5,
-          mb: 2,
-          "&::-webkit-scrollbar": { width: 4 },
-          "&::-webkit-scrollbar-thumb": {
-            bgcolor: "rgba(255,255,255,0.08)",
-            borderRadius: 2,
-          },
-        }}
-      >
-        {cart.length === 0 ? (
-          <Box
-            sx={{
-              py: 6,
-              textAlign: "center",
-              color: "#555566",
-              border: "1px dashed rgba(255,255,255,0.06)",
-              borderRadius: "16px",
-              my: 2,
-              p: 3,
-            }}
-          >
-            <Typography variant="body2" sx={{ color: "#777788", fontWeight: 600, mb: 0.5 }}>
-              No hay productos en la orden
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#555" }}>
-              Toca los platos del catálogo para añadirlos
-            </Typography>
-          </Box>
-        ) : (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.2 }}>
-            {cart.map((item) => {
-              const product = MENU.find((p) => p.id === item.productId);
-              return (
-                <Box
-                  key={item.productId}
-                  sx={{
-                    bgcolor: "#181820",
-                    border: "1px solid rgba(255,255,255,0.04)",
-                    borderRadius: "14px",
-                    p: 1.2,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1.2,
-                    transition: "all 0.15s ease",
-                    "&:hover": {
-                      borderColor: "rgba(255,255,255,0.1)",
-                      bgcolor: "#1c1c26",
-                    },
-                  }}
-                >
-                  {product && (
-                    <Box
-                      component="img"
-                      src={product.image}
-                      alt={item.name}
-                      sx={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: "10px",
-                        objectFit: "cover",
-                        flexShrink: 0,
-                      }}
-                    />
-                  )}
-
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography
-                      variant="body2"
-                      fontWeight={800}
-                      sx={{
-                        color: "white",
-                        fontSize: "0.85rem",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {item.name}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      fontWeight={700}
-                      sx={{ color: "#f0b429", fontSize: "0.78rem" }}
-                    >
-                      {formatPrice(item.price * item.quantity)}
-                    </Typography>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 0.6,
-                      bgcolor: "#22222c",
-                      borderRadius: "10px",
-                      p: 0.3,
-                      border: "1px solid rgba(255,255,255,0.04)",
-                    }}
-                  >
-                    <IconButton
-                      size="small"
-                      onClick={() => updateQuantity(item.productId, -1)}
-                      sx={{
-                        color: "#aaa",
-                        p: 0.3,
-                        "&:hover": { color: "#ff5252" },
-                      }}
-                    >
-                      {item.quantity === 1 ? (
-                        <DeleteOutlineIcon sx={{ fontSize: 15 }} />
-                      ) : (
-                        <RemoveIcon sx={{ fontSize: 15 }} />
-                      )}
-                    </IconButton>
-
-                    <Typography
-                      variant="body2"
-                      fontWeight={800}
-                      sx={{ minWidth: 18, textAlign: "center", color: "white", fontSize: "0.82rem" }}
-                    >
-                      {item.quantity}
-                    </Typography>
-
-                    <IconButton
-                      size="small"
-                      onClick={() => updateQuantity(item.productId, 1)}
-                      sx={{
-                        color: "#f0b429",
-                        p: 0.3,
-                        "&:hover": { color: "#ffffff" },
-                      }}
-                    >
-                      <AddIcon sx={{ fontSize: 15 }} />
-                    </IconButton>
-                  </Box>
-                </Box>
-              );
-            })}
-          </Box>
-        )}
-      </Box>
-
-      {/* ═══════ DESGLOSE FINANCIERO ═══════ */}
-      <Box sx={{ borderTop: "1px solid rgba(255,255,255,0.06)", pt: 2, mb: 1.5 }}>
-        <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
-          <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
-            Subtotal
-          </Typography>
-          <Typography variant="caption" fontWeight={700} sx={{ color: "white", fontSize: "0.82rem" }}>
-            {formatPrice(subtotal)}
-          </Typography>
-        </Box>
-
-        <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
-          <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
-            Impuesto INC / IVA (0%)
-          </Typography>
-          <Typography variant="caption" fontWeight={700} sx={{ color: "white", fontSize: "0.82rem" }}>
-            $ 0
-          </Typography>
-        </Box>
-
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            mb: 0.8,
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-            <Typography variant="caption" sx={{ color: "#888899", fontSize: "0.8rem" }}>
-              Propina Voluntaria (10%)
-            </Typography>
-            <Switch
-              size="small"
-              checked={includeTip}
-              onChange={(e) => setIncludeTip(e.target.checked)}
-              sx={{ transform: "scale(0.8)" }}
-            />
-          </Box>
-          <Typography
-            variant="caption"
-            fontWeight={700}
-            sx={{ color: includeTip ? "#69f0ae" : "#666", fontSize: "0.82rem" }}
-          >
-            +{formatPrice(tipAmount)}
-          </Typography>
-        </Box>
-
-        {discountPercent > 0 && (
-          <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
-            <Typography variant="caption" sx={{ color: "#ff5252", fontSize: "0.8rem" }}>
-              Descuento ({discountPercent}%)
-            </Typography>
-            <Typography variant="caption" fontWeight={700} sx={{ color: "#ff5252", fontSize: "0.82rem" }}>
-              -{formatPrice(discountAmount)}
-            </Typography>
-          </Box>
-        )}
-
-        <Box sx={{ my: 0.5, borderBottom: "1px solid rgba(255,255,255,0.06)" }} />
-
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            mt: 1,
-            mb: 1.5,
-          }}
-        >
-          <Typography
-            variant="body1"
-            fontWeight={800}
-            sx={{ color: "white", fontSize: "1.05rem" }}
-          >
-            Total:
-          </Typography>
-          <Typography
-            variant="h5"
-            fontWeight={900}
-            sx={{ color: "#ffffff", fontSize: "1.5rem", letterSpacing: 0.5 }}
-          >
-            {formatPrice(finalTotal)}
-          </Typography>
-        </Box>
-      </Box>
-
-      {/* ═══════ BOTÓN: APPLY DISCOUNT > ═══════ */}
-      <Button
-        fullWidth
-        variant="outlined"
-        onClick={() => setShowDiscountModal(true)}
-        endIcon={<ChevronRightIcon sx={{ fontSize: 16 }} />}
-        sx={{
-          bgcolor: "transparent",
-          borderColor: "rgba(255,255,255,0.12)",
-          color: discountPercent > 0 ? "#f0b429" : "#c4c4d0",
-          borderRadius: "24px",
-          textTransform: "none",
-          fontWeight: 700,
-          fontSize: "0.82rem",
-          py: 0.8,
-          mb: 2,
-          "&:hover": {
-            borderColor: "#f0b429",
-            color: "#f0b429",
-            bgcolor: "rgba(240,180,41,0.05)",
-          },
-        }}
-      >
-        {discountPercent > 0
-          ? `Descuento Aplicado: ${discountPercent}%`
-          : "Apply Discount >"}
-      </Button>
-
-      {/* ═══════ BOTONES FINALES: DOMICILIO, ENVIAR A MESA & COBRAR ═══════ */}
-      <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <Button
-            fullWidth
-            variant="outlined"
-            disabled={cart.length === 0}
-            onClick={() => {
-              if (cart.length === 0) {
-                setToastMessage("Agrega productos a la orden antes de tomar el domicilio.");
-                return;
-              }
-              if (isDrawer) setMobileCartDrawerOpen(false);
-              setShowDeliveryModal(true);
-            }}
-            startIcon={<DeliveryDiningIcon sx={{ fontSize: 18 }} />}
-            sx={{
-              borderColor: "#f0b429",
-              color: "#f0b429",
-              bgcolor: "rgba(240, 180, 41, 0.08)",
-              fontWeight: 800,
-              fontSize: "0.82rem",
-              py: 1.1,
-              borderRadius: "14px",
-              textTransform: "none",
-              "&:hover": {
-                bgcolor: "rgba(240, 180, 41, 0.18)",
-                borderColor: "#f0b429",
-              },
-              "&.Mui-disabled": {
-                borderColor: "rgba(255,255,255,0.06)",
-                color: "#444455",
-              },
-            }}
-          >
-            Domicilio
+          <Button size="large" sx={boardMain} disabled={!units} onClick={() => { closeDrawer(); setShowPayment(true); }}>
+            {units ? `Cobrar ${formatPrice(finalTotal)}` : "Cobrar"}
           </Button>
-
-          <Button
-            fullWidth
-            variant="contained"
-            disabled={cart.length === 0}
-            onClick={() => {
-              if (isDrawer) setMobileCartDrawerOpen(false);
-              handleSendToTableClick();
-            }}
-            startIcon={<SendIcon sx={{ fontSize: 15 }} />}
-            sx={{
-              bgcolor: "#1e1e26",
-              color: "#ffffff",
-              border: "1px solid rgba(255,255,255,0.1)",
-              fontWeight: 800,
-              fontSize: "0.82rem",
-              py: 1.1,
-              borderRadius: "14px",
-              textTransform: "none",
-              boxShadow: "none",
-              "&:hover": {
-                bgcolor: "#282834",
-                borderColor: "#f0b429",
-              },
-              "&.Mui-disabled": {
-                bgcolor: "#14141a",
-                color: "#444455",
-                borderColor: "transparent",
-              },
-            }}
-          >
-            {selectedTable ? `A ${selectedTable.name}` : "Enviar a Mesa"}
-          </Button>
-        </Box>
-
-        <Button
-          fullWidth
-          variant="contained"
-          disabled={cart.length === 0}
-          onClick={() => {
-            if (isDrawer) setMobileCartDrawerOpen(false);
-            setShowPayment(true);
-          }}
-          startIcon={<PaymentsIcon sx={{ fontSize: 16 }} />}
-          sx={{
-            bgcolor: "#f0b429",
-            color: "#000000",
-            fontWeight: 900,
-            fontSize: "0.9rem",
-            py: 1.2,
-            borderRadius: "14px",
-            textTransform: "none",
-            letterSpacing: 0.5,
-            boxShadow: "0 4px 15px rgba(240,180,41,0.3)",
-            "&:hover": {
-              bgcolor: "#e5a93c",
-              boxShadow: "0 6px 20px rgba(240,180,41,0.45)",
-            },
-            "&.Mui-disabled": {
-              bgcolor: "#1e1e24",
-              color: "#444455",
-              boxShadow: "none",
-            },
-          }}
-        >
-          Cobrar en Mostrador
-        </Button>
-      </Box>
-    </>
-  );
-
-  return (
-    <Box
-      sx={{
-        display: "flex",
-        height: "100vh",
-        bgcolor: "#0d0d11",
-        overflow: "hidden",
-        color: "white",
-      }}
+        </>
+      }
     >
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      {/* 1. SECCIÓN CENTRAL: CATÁLOGO, TABS Y BUSCADOR                     */}
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      <Box
-        sx={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          p: { xs: 2, md: 3 },
-          pr: { xs: 2, md: 2.5 },
-        }}
-      >
-        {/* BARRA SUPERIOR: POS + ACCIONES */}
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            mb: 2,
-          }}
-        >
-          {/* Título POS */}
-          <Box sx={{ display: "flex", alignItems: "baseline", gap: 1.5 }}>
-            <Typography
-              variant="h4"
-              fontWeight={900}
-              sx={{ letterSpacing: 0.5, color: "#ffffff", fontSize: "1.75rem" }}
-            >
-              POS
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{ color: "#777788", fontWeight: 600, letterSpacing: 1 }}
-            >
-              OXEN BURGUER & SALCHIPAPAS • EL RECUERDO, POPAYÁN
-            </Typography>
-          </Box>
-
-          {/* Iconos a la derecha */}
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-            {/* Botón Carrito / Comanda en Móvil */}
-            <IconButton
-              size="small"
-              onClick={() => setMobileCartDrawerOpen(true)}
-              sx={{
-                display: { xs: "inline-flex", md: "none" },
-                bgcolor: cart.length > 0 ? "rgba(240, 180, 41, 0.18)" : "#17171e",
-                color: cart.length > 0 ? "#f0b429" : "#888899",
-                border: "1px solid rgba(240, 180, 41, 0.3)",
-                p: 0.8,
-                "&:hover": { color: "white", bgcolor: "#22222c" },
-              }}
-            >
-              <Badge badgeContent={cart.reduce((s, i) => s + i.quantity, 0)} color="warning">
-                <ShoppingCartIcon sx={{ fontSize: 19 }} />
-              </Badge>
-            </IconButton>
-
-            <IconButton
-              size="small"
-              sx={{
-                bgcolor: "#17171e",
-                color: "#888899",
-                border: "1px solid rgba(255,255,255,0.06)",
-                p: 0.8,
-                "&:hover": { color: "white", bgcolor: "#22222c" },
-              }}
-            >
-              <GridViewIcon sx={{ fontSize: 18 }} />
-            </IconButton>
-
-            <IconButton
-              size="small"
-              sx={{
-                bgcolor: "#17171e",
-                color: "#888899",
-                border: "1px solid rgba(255,255,255,0.06)",
-                p: 0.8,
-                position: "relative",
-                "&:hover": { color: "white", bgcolor: "#22222c" },
-              }}
-            >
-              <NotificationsNoneIcon sx={{ fontSize: 18 }} />
-              <Box
-                sx={{
-                  position: "absolute",
-                  top: 7,
-                  right: 7,
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  bgcolor: "#f0b429",
-                }}
-              />
-            </IconButton>
-          </Box>
-        </Box>
-
-        {/* ═══════ MENU TABS STRIP (Menu 01, Menu 02, Menu 03...) ═══════ */}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: 3,
-            borderBottom: "1px solid rgba(255,255,255,0.06)",
-            mb: 2.5,
-            overflowX: "auto",
-            "&::-webkit-scrollbar": { display: "none" },
-          }}
-        >
-          {MENU_TABS.map((tab) => {
-            const isTabActive = activeMenuTab === tab.id && !isSearching;
-            return (
-              <Box
-                key={tab.id}
-                onClick={() => handleSelectMenuTab(tab.id)}
-                sx={{
-                  py: 1,
-                  cursor: "pointer",
-                  position: "relative",
-                  color: isTabActive ? "#ffffff" : "#6c6c7d",
-                  fontWeight: isTabActive ? 800 : 600,
-                  fontSize: "0.85rem",
-                  letterSpacing: 0.3,
-                  transition: "all 0.15s ease",
-                  "&:hover": { color: "#ffffff" },
-                }}
-              >
-                {tab.label}
-                <Typography
-                  component="span"
-                  variant="caption"
-                  sx={{
-                    ml: 0.8,
-                    color: isTabActive ? "#f0b429" : "#555566",
-                    fontSize: "0.75rem",
-                  }}
-                >
-                  ({tab.title})
-                </Typography>
-
-                {/* Línea indicadora dorada */}
-                {isTabActive && (
-                  <Box
-                    sx={{
-                      position: "absolute",
-                      bottom: -1,
-                      left: 0,
-                      right: 0,
-                      height: 2.5,
-                      bgcolor: "#f0b429",
-                      borderRadius: 1,
-                      boxShadow: "0 0 10px rgba(240,180,41,0.6)",
-                    }}
-                  />
-                )}
-              </Box>
-            );
-          })}
-        </Box>
-
-        {/* ═══════ FILA DE CATEGORÍAS (Pills con Iconos) + BUSCADOR ═══════ */}
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 2,
-            mb: 2.5,
-            flexWrap: "wrap",
-          }}
-        >
-          {/* Categorías Pills */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              overflowX: "auto",
-              py: 0.5,
-              "&::-webkit-scrollbar": { display: "none" },
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{
-                color: "#777788",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-                mr: 0.5,
-                fontSize: "0.75rem",
-              }}
-            >
-              Categories
-            </Typography>
-
-            {CATEGORIES.map((cat) => {
-              const isSelected = activeCategory === cat.id && !isSearching;
-              return (
-                <Box
-                  key={cat.id}
-                  onClick={() => handleSelectCategory(cat.id)}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 0.8,
-                    px: 1.6,
-                    py: 0.7,
-                    borderRadius: "24px",
-                    cursor: "pointer",
-                    bgcolor: isSelected ? "rgba(240, 180, 41, 0.12)" : "#16161c",
-                    border: isSelected
-                      ? "1px solid #f0b429"
-                      : "1px solid rgba(255,255,255,0.08)",
-                    color: isSelected ? "#ffffff" : "#888899",
-                    fontWeight: isSelected ? 800 : 500,
-                    fontSize: "0.82rem",
-                    whiteSpace: "nowrap",
-                    transition: "all 0.15s ease",
-                    boxShadow: isSelected
-                      ? "0 2px 10px rgba(240,180,41,0.2)"
-                      : "none",
-                    "&:hover": {
-                      color: "white",
-                      borderColor: isSelected ? "#f0b429" : "rgba(255,255,255,0.2)",
-                      bgcolor: isSelected
-                        ? "rgba(240, 180, 41, 0.18)"
-                        : "#1c1c24",
-                    },
-                  }}
-                >
-                  <span style={{ fontSize: "1rem" }}>{cat.icon}</span>
-                  <span>{cat.name}</span>
-                </Box>
-              );
-            })}
-          </Box>
-
-          {/* Buscador de Productos (Pill) */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              bgcolor: "#16161c",
-              border: isSearching
-                ? "1px solid #f0b429"
-                : "1px solid rgba(255,255,255,0.08)",
-              borderRadius: "24px",
-              px: 1.5,
-              py: 0.4,
-              width: { xs: "100%", sm: 230 },
-              transition: "all 0.15s ease",
-            }}
-          >
-            <SearchIcon sx={{ color: "#777788", fontSize: 18, mr: 1 }} />
-            <InputBase
-              placeholder="Search for product..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              fullWidth
-              sx={{
-                color: "white",
-                fontSize: "0.82rem",
-                "& input::placeholder": { color: "#666677", opacity: 1 },
-              }}
-            />
-            {isSearching && (
-              <IconButton
-                size="small"
-                onClick={() => setSearchQuery("")}
-                sx={{ color: "#888", p: 0.2 }}
-              >
-                <CloseIcon sx={{ fontSize: 16 }} />
-              </IconButton>
-            )}
-          </Box>
-        </Box>
-
-        {/* ═══════ SECCIÓN DE PRODUCTOS (Título + Grid de Tarjetas Horizontales) ═══════ */}
-        <Box sx={{ mb: 1.5 }}>
-          <Typography
-            variant="h6"
-            fontWeight={800}
-            sx={{ color: "white", fontSize: "1.1rem", letterSpacing: 0.3 }}
-          >
-            {categoryTitle}
+      <Ticket title={selectedTable ? selectedTable.name : "Mostrador"} note={currentUser.name}>
+        {openTable && (
+          <Typography variant="body2" sx={{ mt: 1, p: 1, bgcolor: "var(--info-soft)", color: "var(--info)", borderRadius: "6px" }}>
+            La mesa ya tiene {openTable.items.reduce((n, i) => n + i.quantity, 0)} productos. Lo que agregues se suma.
           </Typography>
-        </Box>
-
-        {/* GRID DE PRODUCTOS (Estilo Referencia: Tarjetas Rectangulares Horizontales) */}
-        <Box
-          sx={{
-            flex: 1,
-            overflowY: "auto",
-            pr: 1,
-            "&::-webkit-scrollbar": { width: 5 },
-            "&::-webkit-scrollbar-thumb": {
-              bgcolor: "rgba(255,255,255,0.1)",
-              borderRadius: 3,
-            },
-          }}
-        >
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: "repeat(2, 1fr)",
-                xl: "repeat(2, 1fr)",
-              },
-              gap: 2,
-              pb: { xs: 14, md: 3 },
-            }}
-          >
-            {filteredProducts.map((product) => {
-              const inCart = cart.find((i) => i.productId === product.id);
-
-              return (
-                <Box
-                  key={product.id}
-                  onClick={() => addToCart(product)}
-                  sx={{
-                    bgcolor: inCart ? "#1c1c24" : "#16161c",
-                    border: inCart
-                      ? "1px solid #f0b429"
-                      : "1px solid rgba(255,255,255,0.06)",
-                    borderRadius: "16px",
-                    p: 1.5,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 1.6,
-                    cursor: "pointer",
-                    position: "relative",
-                    transition: "all 0.18s ease",
-                    boxShadow: inCart
-                      ? "0 4px 16px rgba(240,180,41,0.15)"
-                      : "0 2px 10px rgba(0,0,0,0.3)",
-                    "&:hover": {
-                      transform: "translateY(-2px)",
-                      borderColor: inCart ? "#f0b429" : "rgba(240,180,41,0.5)",
-                      boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
-                    },
-                  }}
-                >
-                  {/* Imagen del plato con bordes redondeados */}
-                  <Box
-                    sx={{
-                      width: 88,
-                      height: 88,
-                      borderRadius: "14px",
-                      overflow: "hidden",
-                      flexShrink: 0,
-                      bgcolor: "#202028",
-                      position: "relative",
-                    }}
-                  >
-                    <Box
-                      component="img"
-                      src={product.image}
-                      alt={product.name}
-                      sx={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                        display: "block",
-                      }}
-                    />
-                    {inCart && (
-                      <Box
-                        sx={{
-                          position: "absolute",
-                          top: 4,
-                          left: 4,
-                          width: 20,
-                          height: 20,
-                          borderRadius: "50%",
-                          bgcolor: "#f0b429",
-                          color: "#000",
-                          fontWeight: 900,
-                          fontSize: "0.72rem",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          boxShadow: "0 2px 6px rgba(0,0,0,0.6)",
-                        }}
-                      >
-                        {inCart.quantity}
-                      </Box>
-                    )}
-                  </Box>
-
-                  {/* Información del plato */}
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography
-                      variant="subtitle1"
-                      fontWeight={800}
-                      sx={{
-                        color: "#ffffff",
-                        fontSize: "0.95rem",
-                        lineHeight: 1.2,
-                        mb: 0.4,
-                      }}
-                    >
-                      {product.name}
-                    </Typography>
-
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "#808092",
-                        fontSize: "0.74rem",
-                        lineHeight: 1.3,
-                        display: "-webkit-box",
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: "vertical",
-                        overflow: "hidden",
-                        mb: 0.8,
-                      }}
-                    >
-                      {product.description}
-                    </Typography>
-
-                    {/* Precio formateado */}
-                    <Typography
-                      variant="body1"
-                      fontWeight={900}
-                      sx={{
-                        color: inCart ? "#f0b429" : "#ffffff",
-                        fontSize: "0.95rem",
-                        letterSpacing: 0.3,
-                      }}
-                    >
-                      {formatPrice(product.price)}
-                    </Typography>
-                  </Box>
-
-                  {/* Botón Circular + */}
-                  <Box
-                    sx={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: "50%",
-                      bgcolor: inCart ? "#f0b429" : "#22222c",
-                      color: inCart ? "#000000" : "#ffffff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      alignSelf: "flex-end",
-                      boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
-                      transition: "all 0.15s ease",
-                      "&:hover": {
-                        bgcolor: "#f0b429",
-                        color: "#000000",
-                        transform: "scale(1.08)",
-                      },
-                    }}
-                  >
-                    <AddIcon sx={{ fontSize: 18 }} />
-                  </Box>
-                </Box>
-              );
-            })}
-          </Box>
-        </Box>
-      </Box>
-
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      {/* 2. COLUMNA DERECHA: RESUMEN DE ORDEN (Desktop & Tablet)         */}
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      <Box
-        sx={{
-          width: { md: 350, lg: 380 },
-          bgcolor: "#121217",
-          borderLeft: "1px solid rgba(255,255,255,0.06)",
-          display: { xs: "none", md: "flex" },
-          flexDirection: "column",
-          p: 2.5,
-          flexShrink: 0,
-        }}
-      >
-        {renderOrderPanel(false)}
-      </Box>
-
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      {/* 3. BARRA FLOTANTE INFERIOR EN MÓVIL (Toca para ver Comanda)      */}
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      {cart.length > 0 && (
-        <Box
-          sx={{
-            display: { xs: "flex", md: "none" },
-            position: "fixed",
-            bottom: { xs: 68, sm: 72 },
-            left: 12,
-            right: 12,
-            bgcolor: "#f0b429",
-            color: "#000000",
-            borderRadius: "16px",
-            p: 1.5,
-            alignItems: "center",
-            justifyContent: "space-between",
-            boxShadow: "0 8px 25px rgba(0,0,0,0.6)",
-            zIndex: 1100,
-            cursor: "pointer",
-          }}
-          onClick={() => setMobileCartDrawerOpen(true)}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-            <Badge
-              badgeContent={cart.reduce((s, i) => s + i.quantity, 0)}
-              sx={{ "& .MuiBadge-badge": { bgcolor: "#000", color: "#fff", fontWeight: 800 } }}
-            >
-              <ShoppingCartIcon sx={{ fontSize: 24, color: "#000" }} />
-            </Badge>
-            <Box>
-              <Typography variant="body2" sx={{ fontWeight: 900, lineHeight: 1.1 }}>
-                {cart.reduce((s, i) => s + i.quantity, 0)}{" "}
-                {cart.reduce((s, i) => s + i.quantity, 0) === 1 ? "producto" : "productos"}
-              </Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, opacity: 0.85 }}>
-                {selectedTable ? selectedTable.name : "Mostrador"}
-              </Typography>
+        )}
+        <Cut />
+        {!units && <Typography sx={{ color: "var(--muted)", py: 2 }}>Toca un producto para empezar el pedido.</Typography>}
+        {cart.map((item) => (
+          <Box key={item.productId} sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.7 }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 600, lineHeight: 1.25 }}>{item.name}</Typography>
+              <Typography className="cifra" sx={{ color: "var(--muted)" }}>{formatPrice(item.price * item.quantity)}</Typography>
+            </Box>
+            <Box sx={{ display: "flex", alignItems: "center", bgcolor: "var(--sunk)", borderRadius: "10px" }}>
+              <IconButton aria-label={`Quitar un ${item.name}`} onClick={() => updateQuantity(item.productId, -1)} sx={{ color: "var(--ink)", width: 40, height: 40 }}>
+                {item.quantity === 1 ? <DeleteOutlineIcon fontSize="small" /> : <RemoveIcon fontSize="small" />}
+              </IconButton>
+              <Typography className="cifra" sx={{ fontWeight: 700, minWidth: 20, textAlign: "center" }}>{item.quantity}</Typography>
+              <IconButton aria-label={`Agregar un ${item.name}`} onClick={() => updateQuantity(item.productId, 1)} sx={{ color: "var(--ink)", width: 40, height: 40 }}><AddIcon fontSize="small" /></IconButton>
             </Box>
           </Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 900 }}>
-              {formatPrice(finalTotal)}
-            </Typography>
-            <Button
-              size="small"
-              variant="contained"
-              sx={{
-                bgcolor: "#000000",
-                color: "#f0b429",
-                fontWeight: 900,
-                borderRadius: "10px",
-                textTransform: "none",
-                fontSize: "0.8rem",
-                px: 1.5,
-                py: 0.5,
-                "&:hover": { bgcolor: "#1a1a24", color: "#ffffff" },
-              }}
-            >
-              Ver Comanda
-            </Button>
+        ))}
+        {units > 0 && (
+          <>
+            <Cut />
+            {(discountAmount > 0 || tipAmount > 0) && <Line label="Subtotal" value={subtotal} />}
+            {discountAmount > 0 && <Line label={`Descuento ${discountPercent}%`} value={-discountAmount} color="var(--bad)" />}
+            {tipAmount > 0 && <Line label="Propina 10%" value={tipAmount} />}
+            <Line label="Total" value={finalTotal} strong />
+            {taxRate > 0 && <Typography variant="body2" sx={{ color: "var(--muted)" }}>{taxName} {taxRate}% incluido</Typography>}
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 1, ml: -1 }}>
+              <Button size="small" sx={{ color: "var(--accent)" }} onClick={() => setShowDiscountModal(true)}>{discountPercent ? "Cambiar descuento" : "Descuento"}</Button>
+              <Button size="small" sx={{ color: "var(--accent)" }} aria-pressed={includeTip} onClick={() => setIncludeTip(!includeTip)}>{includeTip ? "Quitar propina" : "Propina"}</Button>
+              <Button size="small" sx={{ color: "var(--accent)" }} onClick={handlePreviewReceipt}>Pre-cuenta</Button>
+              <Button size="small" sx={{ color: "var(--bad)" }} onClick={() => { closeDrawer(); clearCart(); }}>Vaciar</Button>
+            </Box>
+          </>
+        )}
+      </Ticket>
+    </Board>
+  );
+
+  // El color de cada categoría es el mismo de sus productos: sirve de guía.
+  const tab = (id: string, name: string, color: string) => {
+    const on = activeCategory === id && !isSearching;
+    return (
+      <Box
+        key={id} component="button" aria-pressed={on} onClick={() => handleSelectCategory(id)}
+        sx={{ flex: "none", cursor: "pointer", font: "inherit", fontWeight: 700, minHeight: 44, px: 2, borderRadius: "10px", border: "3px solid", ...(id ? { bgcolor: color, color: TINT_INK, borderColor: on ? "#4b1248" : color } : { bgcolor: "var(--panel)", color: "var(--ink)", borderColor: on ? "var(--accent)" : "var(--panel)" }) }}
+      >
+        {name}
+      </Box>
+    );
+  };
+
+  return (
+    <Box sx={{ display: "flex", height: "100%", bgcolor: "var(--bg)", color: "var(--ink)" }}>
+      <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <Box sx={{ p: { xs: 2, md: 3 }, pb: { xs: 1.5, md: 1.5 }, display: "grid", gap: 1.5 }}>
+          <Box sx={{ display: "flex", alignItems: "center", bgcolor: "var(--panel)", borderRadius: "10px", px: 1.5, minHeight: 48, border: "2px solid", borderColor: isSearching ? "var(--accent)" : "transparent" }}>
+            <SearchIcon sx={{ color: "var(--muted)", mr: 1 }} />
+            <InputBase placeholder="Buscar producto" inputProps={{ "aria-label": "Buscar producto" }} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} fullWidth sx={{ fontSize: "1rem" }} />
+            {isSearching && <IconButton aria-label="Borrar búsqueda" onClick={() => setSearchQuery("")}><CloseIcon fontSize="small" /></IconButton>}
+          </Box>
+          {CATEGORIES.length > 1 && (
+            <Box sx={{ display: "flex", gap: 1, overflowX: "auto", mx: { xs: -2, md: 0 }, px: { xs: 2, md: 0 }, scrollbarWidth: "none" }}>
+              {tab("", "Todo", "")}
+              {CATEGORIES.map((c, i) => tab(c.id, c.name, tint(i)))}
+            </Box>
+          )}
+        </Box>
+
+        <Box sx={{ flex: 1, overflowY: "auto", px: { xs: 2, md: 3 }, pb: { xs: 12, md: 3 } }}>
+          {!MENU.length && <Empty title="Aún no hay productos">{currentUser.role === "admin" ? "Agrégalos en Ajustes, en la pestaña Menú." : "Pídele al administrador que cargue el menú."}</Empty>}
+          {!!MENU.length && !groups.length && <Empty title={`Nada coincide con "${searchQuery}"`}>Revisa cómo está escrito o borra la búsqueda.</Empty>}
+          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(auto-fill, minmax(176px, 1fr))" }, gap: 1.2 }}>
+            {groups.flatMap((g) => g.products.map((product) => {
+                  const inCart = cart.find((i) => i.productId === product.id);
+                  return (
+                    <Box
+                      key={product.id} component="button" onClick={() => addToCart(product)}
+                      aria-label={`${product.name}, ${formatPrice(product.price)}${inCart ? `, ${inCart.quantity} en el pedido` : ""}`}
+                      sx={{
+                        position: "relative", border: 0, cursor: "pointer", font: "inherit", textAlign: "left", color: TINT_INK, bgcolor: g.color, borderRadius: "12px", overflow: "hidden",
+                        minHeight: 116, p: 0, display: "flex", flexDirection: "column", boxShadow: inCart ? "inset 0 0 0 3px #4b1248" : "none", transition: "filter .12s", "&:active": { filter: "brightness(.92)" },
+                      }}
+                    >
+                      {product.image && <Box component="img" src={product.image} alt="" loading="lazy" sx={{ width: "100%", height: 96, objectFit: "cover", display: "block" }} />}
+                      <Box sx={{ p: 1.5, flex: 1, width: "100%", display: "flex", flexDirection: "column" }}>
+                        <Typography component="span" sx={{ fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.2 }}>{product.name}</Typography>
+                        {product.description && <Typography component="span" sx={{ fontSize: "0.85rem", lineHeight: 1.3, mt: 0.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{product.description}</Typography>}
+                        <Typography component="span" className="cifra" sx={{ fontWeight: 700, fontSize: "1.2rem", mt: "auto", pt: 1 }}>{formatPrice(product.price)}</Typography>
+                      </Box>
+                      {inCart && (
+                        <Box className="cifra" sx={{ position: "absolute", bottom: 10, right: 10, minWidth: 34, height: 34, px: 0.8, borderRadius: "10px", bgcolor: "#4b1248", color: "#fff", fontWeight: 700, display: "grid", placeItems: "center" }}>{inCart.quantity}</Box>
+                      )}
+                    </Box>
+                  );
+            }))}
           </Box>
         </Box>
-      )}
+      </Box>
 
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      {/* 4. DRAWER INFERIOR / MODAL PARA COMANDA EN MÓVIL                */}
-      {/* ═════════════════════════════════════════════════════════════════ */}
-      <Drawer
-        anchor="bottom"
-        open={mobileCartDrawerOpen}
-        onClose={() => setMobileCartDrawerOpen(false)}
-        PaperProps={{
-          sx: {
-            bgcolor: "#121217",
-            color: "white",
-            borderTopLeftRadius: "24px",
-            borderTopRightRadius: "24px",
-            maxHeight: "88vh",
-            p: 2.5,
-            borderTop: "2px solid rgba(240, 180, 41, 0.4)",
-            display: "flex",
-            flexDirection: "column",
-          },
-        }}
-      >
+      <Box sx={{ width: { md: 340, lg: 380 }, flexShrink: 0, display: { xs: "none", md: "block" } }}>{renderOrder()}</Box>
+
+      {units > 0 && (
         <Box
-          sx={{
-            width: 40,
-            height: 4,
-            bgcolor: "rgba(255,255,255,0.2)",
-            borderRadius: 2,
-            mx: "auto",
-            mb: 2,
-          }}
-        />
-        {renderOrderPanel(true)}
+          component="button" onClick={() => setMobileCartDrawerOpen(true)}
+          sx={{ display: { xs: "flex", md: "none" }, position: "fixed", left: 12, right: 12, bottom: 76, zIndex: 1100, border: 0, cursor: "pointer", font: "inherit", minHeight: 60, px: 2, borderRadius: "14px", alignItems: "center", gap: 1.5, bgcolor: "#4b1248", color: "#fff" }}
+        >
+          <Box className="cifra" sx={{ minWidth: 34, height: 34, borderRadius: "10px", bgcolor: "#ffc629", color: "#2a0f2e", fontWeight: 700, display: "grid", placeItems: "center" }}>{units}</Box>
+          <Typography component="span" sx={{ fontWeight: 700, fontSize: "1.05rem" }}>Ver pedido</Typography>
+          <Typography component="span" className="cifra" sx={{ fontWeight: 700, fontSize: "1.3rem", ml: "auto" }}>{formatPrice(finalTotal)}</Typography>
+        </Box>
+      )}
+      <Drawer anchor="bottom" open={mobileCartDrawerOpen} onClose={closeDrawer} PaperProps={{ sx: { maxHeight: "92dvh", bgcolor: "var(--board)", borderRadius: "18px 18px 0 0" } }}>
+        {renderOrder(true)}
       </Drawer>
 
       {/* ═══════ MODAL SELECCIONAR MESA (SALÓN PRINCIPAL) ═══════ */}
@@ -1389,88 +466,50 @@ export default function POS({
         fullWidth
         PaperProps={{
           sx: {
-            bgcolor: "#15151c",
-            color: "white",
-            border: "1px solid rgba(255,255,255,0.1)",
+            bgcolor: "var(--panel)",
+            color: "var(--ink)",
+            border: "1px solid var(--line-strong)",
             borderRadius: "18px",
           },
         }}
       >
         <DialogTitle
           sx={{
-            bgcolor: "#1a1a24",
-            color: "white",
+            bgcolor: "var(--sunk)",
+            color: "var(--ink)",
             fontWeight: 800,
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--line-strong)",
           }}
         >
-          Asignar Mesa • Salón Principal
+          Elegir mesa
         </DialogTitle>
-        <DialogContent sx={{ pt: 2.5, bgcolor: "#15151c" }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: 1.5,
-              mt: 1,
-            }}
-          >
-            {RESTAURANT_TABLES.map((table) => {
-              const active = activeTablesMap[table.id];
-              const isOccupied = !!active && active.items.length > 0;
-
-              return (
-                <Box
-                  key={table.id}
-                  onClick={() => {
-                    if (cart.length > 0) {
-                      dispatchOrderToTable(table);
-                    } else {
-                      setSelectedTable(table);
-                      setShowTableModal(false);
-                    }
-                  }}
-                  sx={{
-                    p: 2,
-                    borderRadius: "14px",
-                    cursor: "pointer",
-                    textAlign: "center",
-                    bgcolor: isOccupied ? "rgba(211,47,47,0.18)" : "#1c1c26",
-                    border: isOccupied
-                      ? "1px solid #d32f2f"
-                      : "1px solid rgba(255,255,255,0.08)",
-                    transition: "all 0.15s ease",
-                    "&:hover": {
-                      borderColor: "#f0b429",
-                      transform: "translateY(-2px)",
-                    },
-                  }}
-                >
-                  <TableRestaurantIcon
-                    sx={{
-                      color: isOccupied ? "#ff5252" : "#f0b429",
-                      fontSize: 26,
-                      mb: 0.5,
-                    }}
-                  />
-                  <Typography variant="body2" fontWeight={800} color="white">
-                    {table.name}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: isOccupied ? "#ff5252" : "#69f0ae",
-                      fontWeight: 700,
-                      display: "block",
-                      fontSize: "0.7rem",
-                    }}
-                  >
-                    {isOccupied ? "Ocupada" : "Libre"}
-                  </Typography>
-                </Box>
-              );
-            })}
-          </Box>
+        <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
+          {zones.map((zone) => (
+            <Box key={zone} component="section" aria-label={zone} sx={{ mb: 2 }}>
+              {zones.length > 1 && <Typography component="h3" variant="h6" sx={{ mt: 1 }}>{zone}</Typography>}
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(3, minmax(0, 1fr))", sm: "repeat(4, minmax(0, 1fr))" }, gap: 2, pt: 1 }}>
+                {tables.filter((t) => t.zone === zone).map((table) => {
+                  const busy = !!activeTablesMap[table.id];
+                  return (
+                    <Box
+                      key={table.id} component="button" aria-label={`${table.name}, ${busy ? "ocupada" : "libre"}`}
+                      onClick={() => {
+                        if (cart.length > 0) dispatchOrderToTable(table);
+                        else { setSelectedTable(table); setShowTableModal(false); }
+                      }}
+                      sx={{ position: "relative", containerType: "inline-size", aspectRatio: "1", border: 0, p: 0, bgcolor: "transparent", font: "inherit", cursor: "pointer", borderRadius: "16px", color: busy ? "var(--on-brand)" : "var(--ink)" }}
+                    >
+                      <TableTop busy={busy} />
+                      <Box sx={{ position: "absolute", inset: "13%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                        <Typography component="span" className="cifra" sx={tableText(table.name)}>{tableText.label(table.name)}</Typography>
+                        <Typography component="span" sx={{ fontSize: "0.8rem", fontWeight: 600 }}>{busy ? "Se suma" : "Libre"}</Typography>
+                      </Box>
+                    </Box>
+                  );
+                })}
+              </Box>
+            </Box>
+          ))}
         </DialogContent>
       </Dialog>
 
@@ -1482,28 +521,28 @@ export default function POS({
         fullWidth
         PaperProps={{
           sx: {
-            bgcolor: "#15151c",
-            color: "white",
+            bgcolor: "var(--panel)",
+            color: "var(--ink)",
             borderRadius: "18px",
-            border: "1px solid rgba(255,255,255,0.1)",
+            border: "1px solid var(--line-strong)",
           },
         }}
       >
         <DialogTitle
           sx={{
-            bgcolor: "#1a1a24",
-            color: "white",
+            bgcolor: "var(--sunk)",
+            color: "var(--ink)",
             fontWeight: 800,
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--line-strong)",
             display: "flex",
             alignItems: "center",
             gap: 1,
           }}
         >
-          <LocalOfferIcon sx={{ color: "#f0b429" }} /> Descuento en la Orden
+          <LocalOfferIcon sx={{ color: "var(--accent)" }} /> Descuento
         </DialogTitle>
-        <DialogContent sx={{ pt: 2.5, bgcolor: "#15151c" }}>
-          <Typography variant="body2" sx={{ color: "#888899", mb: 2 }}>
+        <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
+          <Typography variant="body2" sx={{ color: "var(--muted)", mb: 2 }}>
             Selecciona un porcentaje de descuento para aplicar al total de la cuenta:
           </Typography>
 
@@ -1511,7 +550,7 @@ export default function POS({
             {[0, 5, 10, 15, 20].map((pct) => (
               <Chip
                 key={pct}
-                label={pct === 0 ? "Sin Descuento (0%)" : `${pct}% OFF`}
+                label={pct === 0 ? "Sin descuento" : `${pct}%`}
                 onClick={() => {
                   setDiscountPercent(pct);
                   setShowDiscountModal(false);
@@ -1519,17 +558,17 @@ export default function POS({
                 sx={{
                   bgcolor:
                     discountPercent === pct
-                      ? "#f0b429"
-                      : "rgba(255,255,255,0.06)",
-                  color: discountPercent === pct ? "#000" : "#fff",
+                      ? "var(--accent)"
+                      : "var(--line)",
+                  color: discountPercent === pct ? "var(--on-accent)" : "var(--ink)",
                   fontWeight: 800,
                   fontSize: "0.82rem",
                   py: 1.8,
                   px: 1,
                   borderRadius: "16px",
                   cursor: "pointer",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  "&:hover": { bgcolor: "#f0b429", color: "#000" },
+                  border: "1px solid var(--line-strong)",
+                  "&:hover": { bgcolor: "var(--accent)", color: "var(--on-accent)" },
                 }}
               />
             ))}
@@ -1542,6 +581,8 @@ export default function POS({
         <Payment
           cart={cart}
           total={finalTotal}
+          discount={discountAmount}
+          tip={tipAmount}
           tableNumber={selectedTable?.id}
           tableName={selectedTable?.name}
           onClose={() => setShowPayment(false)}
@@ -1562,41 +603,41 @@ export default function POS({
           fullWidth
           PaperProps={{
             sx: {
-              bgcolor: "#141419",
-              color: "white",
+              bgcolor: "var(--panel)",
+              color: "var(--ink)",
               borderRadius: "20px",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "1px solid var(--line-strong)",
             },
           }}
         >
           <DialogTitle
             sx={{
-              bgcolor: "#1a1a24",
-              color: "white",
-              fontWeight: 900,
-              borderBottom: "1px solid rgba(255,255,255,0.08)",
+              bgcolor: "var(--sunk)",
+              color: "var(--ink)",
+              fontWeight: 800,
+              borderBottom: "1px solid var(--line-strong)",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <DeliveryDiningIcon sx={{ color: "#f0b429", fontSize: 24 }} />
+              <DeliveryDiningIcon sx={{ color: "var(--accent)", fontSize: 24 }} />
               <Box>
-                <Typography variant="subtitle1" fontWeight={900} color="white">
-                  Datos del Domicilio • Popayán
+                <Typography variant="subtitle1" fontWeight={800} color="var(--ink)">
+                  Datos del domicilio
                 </Typography>
-                <Typography variant="caption" sx={{ color: "#888", display: "block" }}>
+                <Typography variant="caption" sx={{ color: "var(--muted)", display: "block" }}>
                   El cliente quedará guardado automáticamente en el directorio
                 </Typography>
               </Box>
             </Box>
-            <IconButton size="small" onClick={() => setShowDeliveryModal(false)} sx={{ color: "#888" }}>
+            <IconButton size="small" onClick={() => setShowDeliveryModal(false)} sx={{ color: "var(--muted)" }}>
               <CloseIcon sx={{ fontSize: 18 }} />
             </IconButton>
           </DialogTitle>
 
-          <DialogContent sx={{ pt: 2.5, bgcolor: "#141419" }}>
+          <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
             {/* Campo Celular / WhatsApp con autocompletar */}
             <Box sx={{ mb: 2, position: "relative" }}>
               <TextField
@@ -1607,13 +648,13 @@ export default function POS({
                 value={custPhone}
                 onChange={(e) => handleCustomerPhoneChange(e.target.value)}
                 InputProps={{
-                  startAdornment: <PhoneIcon sx={{ color: "#25D366", fontSize: 18, mr: 1 }} />,
+                  startAdornment: <PhoneIcon sx={{ color: "var(--ok)", fontSize: 18, mr: 1 }} />,
                 }}
                 sx={{
-                  bgcolor: "#1a1a24",
+                  bgcolor: "var(--sunk)",
                   borderRadius: "12px",
-                  input: { color: "white" },
-                  label: { color: "#888899" },
+                  input: { color: "var(--ink)" },
+                  label: { color: "var(--muted)" },
                 }}
               />
 
@@ -1625,18 +666,18 @@ export default function POS({
                     top: "100%",
                     left: 0,
                     right: 0,
-                    bgcolor: "#1c1c28",
-                    border: "1px solid #f0b429",
+                    bgcolor: "var(--line)",
+                    border: "1px solid var(--accent)",
                     borderRadius: "12px",
                     zIndex: 20,
                     maxHeight: 180,
                     overflowY: "auto",
                     mt: 0.5,
                     p: 0.5,
-                    boxShadow: "0 8px 25px rgba(0,0,0,0.6)",
+                    
                   }}
                 >
-                  <Typography variant="caption" sx={{ color: "#f0b429", px: 1, py: 0.5, display: "block", fontWeight: 700 }}>
+                  <Typography variant="caption" sx={{ color: "var(--accent)", px: 1, py: 0.5, display: "block", fontWeight: 700 }}>
                     Clientes guardados encontrados (Toca para autocompletar):
                   </Typography>
                   {customerSuggestions.map((c) => (
@@ -1648,13 +689,13 @@ export default function POS({
                         px: 1.5,
                         borderRadius: "8px",
                         cursor: "pointer",
-                        "&:hover": { bgcolor: "rgba(240, 180, 41, 0.15)" },
+                        "&:hover": { bgcolor: "var(--accent-soft)" },
                       }}
                     >
-                      <Typography variant="body2" fontWeight={800} color="white">
+                      <Typography variant="body2" fontWeight={800} color="var(--ink)">
                         {c.name} • {c.phone}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "#aaa" }}>
+                      <Typography variant="caption" sx={{ color: "var(--muted)" }}>
                         {c.address} {c.neighborhood ? `(${c.neighborhood})` : ""}
                       </Typography>
                     </Box>
@@ -1672,14 +713,14 @@ export default function POS({
               value={custName}
               onChange={(e) => setCustName(e.target.value)}
               InputProps={{
-                startAdornment: <PersonIcon sx={{ color: "#f0b429", fontSize: 18, mr: 1 }} />,
+                startAdornment: <PersonIcon sx={{ color: "var(--accent)", fontSize: 18, mr: 1 }} />,
               }}
               sx={{
                 mb: 2,
-                bgcolor: "#1a1a24",
+                bgcolor: "var(--sunk)",
                 borderRadius: "12px",
-                input: { color: "white" },
-                label: { color: "#888899" },
+                input: { color: "var(--ink)" },
+                label: { color: "var(--muted)" },
               }}
             />
 
@@ -1687,41 +728,41 @@ export default function POS({
             <TextField
               fullWidth
               size="small"
-              label="Dirección de Entrega en Popayán"
+              label="Dirección de entrega"
               placeholder="Ej: Carrera 9 # 18N-45 Apto 301"
               value={custAddress}
               onChange={(e) => setCustAddress(e.target.value)}
               InputProps={{
-                startAdornment: <LocationOnIcon sx={{ color: "#ff5252", fontSize: 18, mr: 1 }} />,
+                startAdornment: <LocationOnIcon sx={{ color: "var(--bad)", fontSize: 18, mr: 1 }} />,
               }}
               sx={{
                 mb: 2,
-                bgcolor: "#1a1a24",
+                bgcolor: "var(--sunk)",
                 borderRadius: "12px",
-                input: { color: "white" },
-                label: { color: "#888899" },
+                input: { color: "var(--ink)" },
+                label: { color: "var(--muted)" },
               }}
             />
 
-            {/* Barrio en Popayán con Pills Rápidas */}
+            {/* Barrio */}
             <Box sx={{ mb: 2 }}>
-              <Typography variant="caption" sx={{ color: "#888", display: "block", mb: 0.8, fontWeight: 700 }}>
-                Barrio (Popayán):
+              <Typography variant="caption" sx={{ color: "var(--muted)", display: "block", mb: 0.8, fontWeight: 700 }}>
+                Barrio:
               </Typography>
               <Box sx={{ display: "flex", gap: 0.8, flexWrap: "wrap", mb: 1 }}>
-                {["El Recuerdo", "Centro", "Bolívar", "La Estancia", "Bello Horizonte", "Camilo Torres"].map((b) => (
+                {[...new Set(getCustomers().map((c) => c.neighborhood).filter(Boolean))].slice(0, 6).map((b) => (
                   <Chip
                     key={b}
                     label={b}
                     size="small"
                     onClick={() => setCustNeighborhood(b)}
                     sx={{
-                      bgcolor: custNeighborhood === b ? "#f0b429" : "#1a1a24",
-                      color: custNeighborhood === b ? "#000" : "#fff",
+                      bgcolor: custNeighborhood === b ? "var(--accent)" : "var(--sunk)",
+                      color: custNeighborhood === b ? "var(--on-accent)" : "var(--ink)",
                       fontWeight: 700,
-                      fontSize: "0.74rem",
+                      fontSize: "0.82rem",
                       cursor: "pointer",
-                      border: custNeighborhood === b ? "none" : "1px solid rgba(255,255,255,0.08)",
+                      border: custNeighborhood === b ? "none" : "1px solid var(--line-strong)",
                     }}
                   />
                 ))}
@@ -1729,41 +770,36 @@ export default function POS({
               <TextField
                 fullWidth
                 size="small"
-                placeholder="O escribe otro barrio..."
+                placeholder="Escribe el barrio"
                 value={custNeighborhood}
                 onChange={(e) => setCustNeighborhood(e.target.value)}
                 sx={{
-                  bgcolor: "#1a1a24",
+                  bgcolor: "var(--sunk)",
                   borderRadius: "12px",
-                  input: { color: "white", fontSize: "0.85rem" },
+                  input: { color: "var(--ink)", fontSize: "0.85rem" },
                 }}
               />
             </Box>
 
             {/* Costo de Domicilio */}
             <Box sx={{ mb: 2 }}>
-              <Typography variant="caption" sx={{ color: "#888", display: "block", mb: 0.8, fontWeight: 700 }}>
-                Costo de Envío / Domicilio:
+              <Typography variant="caption" sx={{ color: "var(--muted)", display: "block", mb: 0.8, fontWeight: 700 }}>
+                Valor del domicilio
               </Typography>
               <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                {[
-                  { fee: 4000, label: "$ 4.000 (Local/Cercano)" },
-                  { fee: 5000, label: "$ 5.000 (Medio)" },
-                  { fee: 6000, label: "$ 6.000 (Lejano)" },
-                  { fee: 0, label: "Gratis ($ 0)" },
-                ].map((f) => (
+                {deliveryFees.map((fee) => ({ fee, label: fee ? formatPrice(fee) : "Gratis" })).map((f) => (
                   <Chip
                     key={f.fee}
                     label={f.label}
                     size="small"
                     onClick={() => setDeliveryFee(f.fee)}
                     sx={{
-                      bgcolor: deliveryFee === f.fee ? "#64b5f6" : "#1a1a24",
-                      color: deliveryFee === f.fee ? "#000" : "#fff",
+                      bgcolor: deliveryFee === f.fee ? "var(--info)" : "var(--sunk)",
+                      color: deliveryFee === f.fee ? "var(--on-accent)" : "var(--ink)",
                       fontWeight: 800,
-                      fontSize: "0.72rem",
+                      fontSize: "0.82rem",
                       cursor: "pointer",
-                      border: deliveryFee === f.fee ? "none" : "1px solid rgba(255,255,255,0.08)",
+                      border: deliveryFee === f.fee ? "none" : "1px solid var(--line-strong)",
                     }}
                   />
                 ))}
@@ -1772,27 +808,21 @@ export default function POS({
 
             {/* Método de Pago */}
             <Box sx={{ mb: 2 }}>
-              <Typography variant="caption" sx={{ color: "#888", display: "block", mb: 0.8, fontWeight: 700 }}>
-                Método de Pago:
+              <Typography variant="caption" sx={{ color: "var(--muted)", display: "block", mb: 0.8, fontWeight: 700 }}>
+                Medio de pago
               </Typography>
               <Box sx={{ display: "flex", gap: 0.8, flexWrap: "wrap" }}>
-                {[
-                  { id: "efectivo", label: "Efectivo" },
-                  { id: "nequi", label: "Nequi" },
-                  { id: "bancolombia", label: "Bancolombia" },
-                  { id: "daviplata", label: "Daviplata" },
-                  { id: "tarjeta", label: "Datáfono" },
-                ].map((p) => (
+                {(paymentMethods as PaymentMethod[]).map((id) => ({ id, label: METHODS[id].label })).map((p) => (
                   <Chip
                     key={p.id}
                     label={p.label}
                     size="small"
-                    onClick={() => setDeliveryPaymentMethod(p.id as any)}
+                    onClick={() => setDeliveryPaymentMethod(p.id)}
                     sx={{
-                      bgcolor: deliveryPaymentMethod === p.id ? "#f0b429" : "#1a1a24",
-                      color: deliveryPaymentMethod === p.id ? "#000" : "#fff",
+                      bgcolor: deliveryPaymentMethod === p.id ? "var(--accent)" : "var(--sunk)",
+                      color: deliveryPaymentMethod === p.id ? "var(--on-accent)" : "var(--ink)",
                       fontWeight: 800,
-                      fontSize: "0.74rem",
+                      fontSize: "0.82rem",
                       cursor: "pointer",
                     }}
                   />
@@ -1804,47 +834,47 @@ export default function POS({
             <TextField
               fullWidth
               size="small"
-              label="Notas de Entrega / Cambio (Opcional)"
-              placeholder="Ej: Paga con $50.000 (llevar $25k de cambio), llamar al llegar..."
+              label="Notas (opcional)"
+              placeholder="Ej.: llevar cambio, llamar al llegar"
               value={custNotes}
               onChange={(e) => setCustNotes(e.target.value)}
               sx={{
                 mb: 2,
-                bgcolor: "#1a1a24",
+                bgcolor: "var(--sunk)",
                 borderRadius: "12px",
-                input: { color: "white" },
-                label: { color: "#888899" },
+                input: { color: "var(--ink)" },
+                label: { color: "var(--muted)" },
               }}
             />
 
             {/* Resumen Total */}
             <Box
               sx={{
-                bgcolor: "#1a1a24",
+                bgcolor: "var(--sunk)",
                 p: 1.5,
                 borderRadius: "14px",
-                border: "1px solid rgba(240, 180, 41, 0.3)",
+                border: "1px solid var(--accent)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
               }}
             >
               <Box>
-                <Typography variant="caption" sx={{ color: "#888", display: "block" }}>
+                <Typography variant="caption" sx={{ color: "var(--muted)", display: "block" }}>
                   Subtotal: {formatPrice(subtotal)} • Domicilio: {formatPrice(deliveryFee)}
                 </Typography>
-                <Typography variant="body2" fontWeight={800} color="white">
-                  Total a Cobrar al Cliente:
+                <Typography variant="body2" fontWeight={800} color="var(--ink)">
+                  Total a cobrar
                 </Typography>
               </Box>
-              <Typography variant="h5" fontWeight={900} sx={{ color: "#69f0ae" }}>
+              <Typography variant="h5" fontWeight={800} sx={{ color: "var(--ok)" }}>
                 {formatPrice(subtotal + (Number(deliveryFee) || 0))}
               </Typography>
             </Box>
           </DialogContent>
 
-          <DialogActions sx={{ p: 2.2, bgcolor: "#141419", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-            <Button onClick={() => setShowDeliveryModal(false)} sx={{ color: "#888", fontWeight: 700, textTransform: "none" }}>
+          <DialogActions sx={{ p: 2.2, bgcolor: "var(--panel)", borderTop: "1px solid var(--line-strong)" }}>
+            <Button onClick={() => setShowDeliveryModal(false)} sx={{ color: "var(--muted)", fontWeight: 700, textTransform: "none" }}>
               Cancelar
             </Button>
             <Button
@@ -1852,19 +882,19 @@ export default function POS({
               onClick={handleConfirmDelivery}
               startIcon={<DeliveryDiningIcon />}
               sx={{
-                bgcolor: "#f0b429",
-                color: "#000",
-                fontWeight: 900,
+                bgcolor: "var(--accent)",
+                color: "var(--on-accent)",
+                fontWeight: 800,
                 fontSize: "0.88rem",
                 borderRadius: "12px",
                 textTransform: "none",
                 px: 2.5,
                 py: 0.9,
-                boxShadow: "0 4px 15px rgba(240,180,41,0.3)",
-                "&:hover": { bgcolor: "#e5a93c" },
+                
+                "&:hover": { bgcolor: "var(--accent)" },
               }}
             >
-              Guardar Domicilio
+              Guardar domicilio
             </Button>
           </DialogActions>
         </Dialog>
@@ -1889,9 +919,9 @@ export default function POS({
         <Alert
           severity="success"
           sx={{
-            bgcolor: "#1c1c24",
-            color: "#69f0ae",
-            border: "1px solid #4caf50",
+            bgcolor: "var(--panel)",
+            color: "var(--ok)",
+            border: "1px solid var(--ok)",
             fontWeight: 700,
           }}
         >

@@ -1,5 +1,5 @@
 // src/components/ReceiptModal.tsx
-// Modal y tirilla de pago/factura electrónica imprimible (80mm) para OXEN Popayán. La factura electrónica es una DEMO sin validez fiscal
+// Recibo de 80 mm: imprimir, guardar en PDF o compartir. No es una factura electrónica.
 import React from "react";
 import {
   Dialog,
@@ -14,13 +14,11 @@ import {
 import PrintIcon from "@mui/icons-material/Print";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import CloseIcon from "@mui/icons-material/Close";
-import VerifiedIcon from "@mui/icons-material/Verified";
-import QrCode2Icon from "@mui/icons-material/QrCode2";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import jsPDF from "jspdf";
-import { OrderItem, CustomerDianData } from "../data/store";
-import { formatPrice } from "../data/menu";
-import { APP_CONFIG } from "../config/env";
+import { OrderItem } from "../data/store";
+import { formatPrice, includedTax } from "../data/menu";
+import { getBranch, getBusiness } from "../data/session";
 
 export interface ReceiptData {
   orderId: string;
@@ -37,13 +35,6 @@ export interface ReceiptData {
   amountPaid?: number;
   change?: number;
   type?: "factura" | "pre-cuenta" | "domicilio";
-  // Campos Facturación Electrónica DIAN
-  isElectronic?: boolean;
-  dianInvoiceNumber?: string;
-  cufe?: string;
-  qrCodeUrl?: string;
-  validatedAt?: string;
-  customer?: CustomerDianData;
   // Datos del Cliente para Domicilio / Venta General
   customerInfo?: {
     name: string;
@@ -62,15 +53,13 @@ interface ReceiptModalProps {
 
 export function generateReceiptPdf(data: ReceiptData) {
   const isPreCuenta = data.type === "pre-cuenta";
-  const isElectronic = !!data.isElectronic;
   const isDomicilio = data.type === "domicilio";
 
   const estimatedHeight = Math.max(
     180,
     130 +
       data.items.length * 8 +
-      (data.customerInfo ? 30 : 0) +
-      (isElectronic ? 45 : 0)
+      (data.customerInfo ? 30 : 0)
   );
 
   const doc = new jsPDF({
@@ -81,36 +70,18 @@ export function generateReceiptPdf(data: ReceiptData) {
 
   let y = 10;
 
-  // Cabecera OXEN
-  doc.setFillColor(20, 20, 20);
-  doc.roundedRect(33, y, 14, 10, 2, 2, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(240, 180, 41);
-  doc.text("OX", 40, y + 6.5, { align: "center" });
-
-  y += 15;
+  // Datos del negocio
+  const business = getBusiness();
+  const branch = getBranch();
+  y += 3;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.setTextColor(20, 20, 20);
-  doc.text("OXEN BURGUER", 40, y, { align: "center" });
-
-  y += 4.5;
-  doc.setFontSize(7.5);
-  doc.setTextColor(60, 60, 60);
-  doc.text("& SALCHIPAPAS ARTESANALES", 40, y, { align: "center" });
-
-  y += 4;
+  doc.splitTextToSize(business.name, 68).slice(0, 2).forEach((line: string) => { doc.text(line, 40, y, { align: "center" }); y += 4.5; });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.5);
   doc.setTextColor(90, 90, 90);
-  doc.text("NIT: 901.458.789-2 • Régimen Simple", 40, y, { align: "center" });
-
-  y += 3.5;
-  doc.text("Barrio El Recuerdo, Popayán - Cauca", 40, y, { align: "center" });
-
-  y += 3.5;
-  doc.text("WA / Pedidos: 310 123 4567", 40, y, { align: "center" });
+  [branch?.name, business.taxId, branch?.address, branch?.phone].filter(Boolean).forEach((line) => { doc.text(line!, 40, y, { align: "center" }); y += 3.5; });
 
   // Banner Tipo de Documento
   y += 6;
@@ -125,11 +96,9 @@ export function generateReceiptPdf(data: ReceiptData) {
 
   const docTitle = isPreCuenta
     ? "*** PRE-CUENTA DE MESA ***"
-    : isElectronic
-    ? "*** DEMO - SIN VALIDEZ FISCAL ***"
     : isDomicilio
     ? "*** GUÍA DE ENTREGA / DOMICILIO ***"
-    : "*** FACTURA DE VENTA POS ***";
+    : "*** RECIBO DE VENTA ***";
 
   doc.text(docTitle, 40, y, { align: "center" });
 
@@ -153,14 +122,10 @@ export function generateReceiptPdf(data: ReceiptData) {
 
   const docNumberLabel = isPreCuenta
     ? "CONTROL INTERNO:"
-    : isElectronic
-    ? "DEMO N°:"
     : isDomicilio
     ? "PEDIDO DOMICILIO:"
-    : "FACTURA POS:";
-  const docNumberVal = isElectronic
-    ? data.dianInvoiceNumber || data.orderId
-    : `#${data.orderId}`;
+    : "RECIBO:";
+  const docNumberVal = `#${data.orderId}`;
 
   doc.text(docNumberLabel, 6, y);
   doc.setFont("helvetica", "bold");
@@ -237,39 +202,6 @@ export function generateReceiptPdf(data: ReceiptData) {
       doc.setFont("helvetica", "italic");
       doc.text(data.customerInfo.notes, 74, y, { align: "right" });
     }
-  }
-
-  // Datos DIAN Adquiriente
-  if (isElectronic && data.customer) {
-    y += 4.5;
-    doc.setLineDashPattern([1, 1], 0);
-    doc.line(6, y, 74, y);
-    doc.setLineDashPattern([], 0);
-
-    y += 4;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7);
-    doc.setTextColor(20, 20, 20);
-    doc.text("DATOS DEL ADQUIRIENTE (DEMO):", 6, y);
-
-    y += 3.6;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6.5);
-    doc.setTextColor(60, 60, 60);
-    doc.text("Nombre/Razón:", 6, y);
-    doc.setFont("helvetica", "bold");
-    doc.text(data.customer.name, 74, y, { align: "right" });
-
-    y += 3.6;
-    doc.setFont("helvetica", "normal");
-    doc.text(`${data.customer.docType}:`, 6, y);
-    doc.setFont("helvetica", "bold");
-    doc.text(data.customer.docNumber, 74, y, { align: "right" });
-
-    y += 3.6;
-    doc.setFont("helvetica", "normal");
-    doc.text("Correo:", 6, y);
-    doc.text(data.customer.email, 74, y, { align: "right" });
   }
 
   // Tabla de Items
@@ -358,36 +290,13 @@ export function generateReceiptPdf(data: ReceiptData) {
     { align: "right" }
   );
 
-  // Datos DIAN Fiscales
-  if (isElectronic && data.cufe) {
-    y += 5;
-    doc.setLineDashPattern([1, 1], 0);
-    doc.line(5, y, 75, y);
-    doc.setLineDashPattern([], 0);
-
-    y += 3.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.2);
-    doc.setTextColor(30, 30, 30);
-    doc.text("CÓDIGO DE DEMOSTRACIÓN (NO ES UN CUFE):", 40, y, { align: "center" });
-
-    y += 3.2;
-    doc.setFont("courier", "normal");
-    doc.setFontSize(5);
-    doc.setTextColor(80, 80, 80);
-    doc.text(data.cufe.slice(0, 48), 40, y, { align: "center" });
-    if (data.cufe.length > 48) {
-      y += 2.6;
-      doc.text(data.cufe.slice(48, 96), 40, y, { align: "center" });
-    }
-
-    y += 3.5;
+  const tax = includedTax(data.total, data.tip);
+  if (tax > 0) {
+    y += 4;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(5.8);
-    doc.setTextColor(90, 90, 90);
-    doc.text("Documento de demostración, sin validez fiscal", 40, y, { align: "center" });
-    y += 2.8;
-    doc.text("No fue transmitido a la DIAN", 40, y, { align: "center" });
+    doc.setTextColor(80, 80, 80);
+    doc.text(`${business.taxName} ${business.taxRate}% INCLUIDO:`, 6, y);
+    doc.text(formatPrice(tax), 74, y, { align: "right" });
   }
 
   // Pie de página
@@ -400,23 +309,22 @@ export function generateReceiptPdf(data: ReceiptData) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.5);
   doc.setTextColor(30, 30, 30);
-  doc.text("¡GRACIAS POR PREFERIR OXEN BURGUER!", 40, y, { align: "center" });
+  doc.text(business.receiptFooter || "¡Gracias por tu compra!", 40, y, { align: "center", maxWidth: 68 });
 
-  y += 3.2;
+  y += 7;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(5.8);
   doc.setTextColor(110, 110, 110);
-  doc.text("Síguenos en Instagram: @oxen.burgers", 40, y, { align: "center" });
+  doc.text("Mesavia POS", 40, y, { align: "center" });
 
-  y += 2.8;
-  doc.text("Software POS OXEN • Popayán, Cauca", 40, y, { align: "center" });
-
-  doc.save(`Factura_OXEN_${isElectronic ? data.dianInvoiceNumber : data.orderId}.pdf`);
+  doc.save(`Recibo_${data.orderId}.pdf`);
 }
 
 export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps) {
+  const business = getBusiness();
+  const branch = getBranch();
+  const tax = includedTax(data.total, data.tip);
   const isPreCuenta = data.type === "pre-cuenta";
-  const isElectronic = !!data.isElectronic;
 
   const handlePrint = () => {
     window.print();
@@ -427,13 +335,7 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
       .map((i) => `• ${i.quantity}x ${i.name} - ${formatPrice(i.price * i.quantity)}`)
       .join("\n");
 
-    const header = isPreCuenta
-      ? "*OXEN BURGUER (Popayán) - PRE-CUENTA DE CONSUMO*"
-      : isElectronic
-      ? `*OXEN BURGUER & SALCHIPAPAS - DEMO DE FACTURA, SIN VALIDEZ FISCAL N° ${data.dianInvoiceNumber || data.orderId}*`
-      : data.type === "domicilio"
-      ? `*OXEN BURGUER (Popayán) - FACTURA DE DOMICILIO #${data.orderId}*`
-      : "*OXEN BURGUER & SALCHIPAPAS (Popayán) - COMPROBANTE DE PAGO*";
+    const header = `*${business.name} - ${isPreCuenta ? "PRE-CUENTA" : data.type === "domicilio" ? "DOMICILIO" : "RECIBO DE VENTA"}*`;
 
     const customerDetails = data.customerInfo
       ? `\n*Datos del Cliente:* ${data.customerInfo.name}\n*Tel:* ${data.customerInfo.phone}${
@@ -443,17 +345,12 @@ export default function ReceiptModal({ open, onClose, data }: ReceiptModalProps)
         }\n`
       : "";
 
-    const dianDetails =
-      isElectronic && data.customer
-        ? `\n*Datos del Adquiriente:* ${data.customer.name} (${data.customer.docType} ${data.customer.docNumber})\n*Código demo:* ${data.cufe ? data.cufe.slice(0, 32) + "..." : "Generado"}\n*Documento de demostración, no enviado a la DIAN*\n`
-        : "";
-
     const message = `${header}
-Factura / Control: #${data.isElectronic ? data.dianInvoiceNumber : data.orderId}
+Número: #${data.orderId}
 Fecha: ${new Date(data.timestamp).toLocaleString("es-CO")}
-Ubicación: ${data.tableName || "Popayán"}
-Atendido por: ${data.soldBy || "Oxen Team"}
-${customerDetails}${dianDetails}
+Ubicación: ${data.tableName || branch?.name || ""}
+Atendido por: ${data.soldBy}
+${customerDetails}
 *Detalle de Productos:*
 ${itemsText}
 
@@ -465,13 +362,13 @@ Subtotal: ${formatPrice(data.subtotal)}${
 *TOTAL A PAGAR: ${formatPrice(data.total)}*
 ${
   isPreCuenta
-    ? "(Pendiente de Pago - Aceptamos Efectivo, Tarjeta, Bancolombia QR, Nequi y Daviplata)"
+    ? "(Pendiente de pago)"
     : `Estado: PAGADO (${data.paymentMethod.toUpperCase()})`
 }
 
-¡Muchas gracias por preferir OXEN en El Recuerdo, Popayán!`;
+${business.receiptFooter || "¡Gracias por tu compra!"}`;
 
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, "_blank");
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, "_blank", "noopener");
   };
 
   return (
@@ -482,17 +379,17 @@ ${
       fullWidth
       PaperProps={{
         sx: {
-          bgcolor: "#141419",
-          color: "white",
+          bgcolor: "var(--panel)",
+          color: "var(--ink)",
           borderRadius: "18px",
-          border: "1px solid rgba(255,255,255,0.1)",
+          border: "1px solid var(--line-strong)",
         },
       }}
     >
-      <DialogContent sx={{ p: 2.5, bgcolor: "#141419" }}>
+      <DialogContent sx={{ p: 2.5, bgcolor: "var(--panel)" }}>
         {/* ═══════ TICKET TÉRMICO (CONTENEDOR IMPRIMIBLE 80MM) ═══════ */}
         <Box
-          id="oxen-printable-receipt"
+          id="printable-receipt"
           sx={{
             bgcolor: "#ffffff",
             color: "#111111",
@@ -506,39 +403,10 @@ ${
         >
           {/* Cabecera del restaurante */}
           <Box sx={{ textAlign: "center", mb: 1.5 }}>
-            <Box
-              sx={{
-                width: 38,
-                height: 38,
-                bgcolor: "#111111",
-                color: "#f0b429",
-                borderRadius: "8px",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 900,
-                fontSize: "1.1rem",
-                letterSpacing: 1,
-                mb: 0.8,
-              }}
-            >
-              OX
-            </Box>
-            <Typography variant="h6" fontWeight={900} sx={{ letterSpacing: 1.2, color: "#111", fontSize: "1.05rem" }}>
-              OXEN BURGUER
-            </Typography>
-            <Typography variant="caption" sx={{ fontWeight: 800, color: "#333", display: "block" }}>
-              & SALCHIPAPAS ARTESANALES
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#555", display: "block", fontSize: "0.72rem", mt: 0.2 }}>
-              NIT: 901.458.789-2 • Régimen Simple de Tributación
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#555", display: "block", fontSize: "0.72rem" }}>
-              Barrio El Recuerdo, Popayán - Cauca
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#555", display: "block", fontSize: "0.72rem" }}>
-              WA / Pedidos: 310 123 4567 • Popayán
-            </Typography>
+            <Typography variant="h6" fontWeight={900} sx={{ color: "#111", fontSize: "1.05rem" }}>{business.name}</Typography>
+            {[branch?.name, business.taxId, branch?.address, branch?.phone].filter(Boolean).map((line) => (
+              <Typography key={line} variant="caption" sx={{ color: "#555", display: "block", fontSize: "0.72rem" }}>{line}</Typography>
+            ))}
 
             {/* Aviso de Pre-Cuenta */}
             {isPreCuenta && (
@@ -576,13 +444,13 @@ ${
                 }}
               >
                 <Typography variant="caption" sx={{ fontWeight: 900, color: "#111", fontSize: "0.75rem" }}>
-                  *** FACTURA DE VENTA - DOMICILIO ***
+                  *** DOMICILIO ***
                 </Typography>
               </Box>
             )}
 
-            {/* Factura normal */}
-            {!isPreCuenta && !isElectronic && data.type !== "domicilio" && (
+            {/* Recibo */}
+            {!isPreCuenta && data.type !== "domicilio" && (
               <Box
                 sx={{
                   mt: 1,
@@ -595,56 +463,20 @@ ${
                 }}
               >
                 <Typography variant="caption" sx={{ fontWeight: 900, color: "#111", fontSize: "0.75rem" }}>
-                  *** FACTURA DE VENTA ***
+                  *** RECIBO DE VENTA ***
                 </Typography>
               </Box>
             )}
 
-            {/* Aviso de factura de demostración */}
-            {isElectronic && (
-              <Box
-                sx={{
-                  mt: 1,
-                  py: 0.6,
-                  px: 1,
-                  bgcolor: "rgba(46, 125, 50, 0.08)",
-                  border: "1.5px solid #2e7d32",
-                  borderRadius: "6px",
-                  textAlign: "center",
-                }}
-              >
-                <Typography
-                  variant="caption"
-                  sx={{
-                    fontWeight: 900,
-                    color: "#1b5e20",
-                    fontSize: "0.78rem",
-                    display: "block",
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  DEMO DE FACTURA ELECTRÓNICA
-                </Typography>
-                <Typography variant="caption" sx={{ fontWeight: 900, color: "#000", fontSize: "0.85rem", display: "block" }}>
-                  N° {data.dianInvoiceNumber || data.orderId}
-                </Typography>
-                <Typography variant="caption" sx={{ display: "block", fontSize: "0.62rem", color: "#444", mt: 0.2 }}>
-                  Sin validez fiscal
-                </Typography>
-                <Typography variant="caption" sx={{ display: "block", fontSize: "0.6rem", color: "#555" }}>
-                  No fue transmitida a la DIAN
-                </Typography>
-              </Box>
-            )}
           </Box>
 
           <Divider sx={{ my: 1, borderStyle: "dashed", borderColor: "#888" }} />
 
           {/* Metadatos Generales */}
           <Box sx={{ fontSize: "0.74rem", color: "#333", mb: 1 }}>
-            {!isElectronic && (
+            {(
               <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                <span>{isPreCuenta ? "CONTROL INTERNO:" : data.type === "domicilio" ? "PEDIDO DOMICILIO:" : "FACTURA POS:"}</span>
+                <span>{isPreCuenta ? "CONTROL INTERNO:" : data.type === "domicilio" ? "PEDIDO DOMICILIO:" : "RECIBO:"}</span>
                 <strong>#{data.orderId}</strong>
               </Box>
             )}
@@ -706,40 +538,6 @@ ${
             </>
           )}
 
-          {/* Datos del Cliente si es Factura Electrónica */}
-          {isElectronic && data.customer && (
-            <>
-              <Divider sx={{ my: 0.8, borderStyle: "dashed", borderColor: "#888" }} />
-              <Box sx={{ fontSize: "0.72rem", color: "#222", mb: 1 }}>
-                <Typography variant="caption" fontWeight={900} sx={{ display: "block", color: "#000", fontSize: "0.72rem", mb: 0.3 }}>
-                  DATOS DEL ADQUIRIENTE (CLIENTE):
-                </Typography>
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>NOMBRE/RAZÓN SOCIAL:</span>
-                  <strong>{data.customer.name}</strong>
-                </Box>
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>DOCUMENTO ({data.customer.docType}):</span>
-                  <strong>{data.customer.docNumber}</strong>
-                </Box>
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>CORREO:</span>
-                  <span>{data.customer.email}</span>
-                </Box>
-                {data.customer.phone && (
-                  <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>TELÉFONO:</span>
-                    <span>{data.customer.phone}</span>
-                  </Box>
-                )}
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>CIUDAD:</span>
-                  <span>Popayán (Cauca)</span>
-                </Box>
-              </Box>
-            </>
-          )}
-
           <Divider sx={{ my: 1, borderStyle: "dashed", borderColor: "#888" }} />
 
           {/* Tabla de Items */}
@@ -788,24 +586,26 @@ ${
               </Box>
             )}
 
-            {data.discount && data.discount > 0 && (
+            {!!data.discount && data.discount > 0 && (
               <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2, color: "#d32f2f" }}>
                 <span>DESCUENTO:</span>
                 <span>-{formatPrice(data.discount)}</span>
               </Box>
             )}
 
-            {data.tip && data.tip > 0 && (
+            {!!data.tip && data.tip > 0 && (
               <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2 }}>
                 <span>PROPINA SUGERIDA (10%):</span>
                 <span>+{formatPrice(data.tip)}</span>
               </Box>
             )}
 
-            <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2 }}>
-              <span>IVA (0% INC):</span>
-              <span>$ 0</span>
-            </Box>
+            {tax > 0 && (
+              <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.2 }}>
+                <span>{business.taxName} {business.taxRate}% INCLUIDO:</span>
+                <span>{formatPrice(tax)}</span>
+              </Box>
+            )}
 
             <Divider sx={{ my: 0.8, borderColor: "#222" }} />
 
@@ -836,93 +636,15 @@ ${
             )}
           </Box>
 
-          {/* Bloque Fiscal DIAN con CUFE y QR */}
-          {isElectronic && (
-            <>
-              <Divider sx={{ my: 1.5, borderStyle: "dashed", borderColor: "#888" }} />
-              <Box sx={{ textAlign: "center", my: 1 }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    fontWeight: 900,
-                    fontSize: "0.68rem",
-                    color: "#1b5e20",
-                    display: "block",
-                    mb: 0.5,
-                  }}
-                >
-                  SIMULACIÓN DE FACTURA ELECTRÓNICA
-                </Typography>
-
-                {/* Icono de QR de ejemplo, no escaneable */}
-                <Box
-                  sx={{
-                    display: "inline-flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    p: 1.2,
-                    bgcolor: "#fff",
-                    border: "2px solid #000",
-                    borderRadius: "8px",
-                    my: 0.5,
-                  }}
-                >
-                  <QrCode2Icon sx={{ fontSize: 88, color: "#000" }} />
-                  <Typography variant="caption" sx={{ fontSize: "0.58rem", fontWeight: 800, color: "#000" }}>
-                    QR DE EJEMPLO
-                  </Typography>
-                </Box>
-
-                {/* Caja CUFE */}
-                <Box
-                  sx={{
-                    mt: 1,
-                    p: 0.8,
-                    bgcolor: "#f5f5f5",
-                    border: "1px solid #ccc",
-                    borderRadius: "4px",
-                    textAlign: "left",
-                  }}
-                >
-                  <Typography variant="caption" sx={{ fontSize: "0.6rem", fontWeight: 800, color: "#333", display: "block" }}>
-                    Código de demostración (no es un CUFE):
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      fontSize: "0.54rem",
-                      fontFamily: "monospace",
-                      color: "#111",
-                      display: "block",
-                      wordBreak: "break-all",
-                      lineHeight: 1.15,
-                    }}
-                  >
-                    {data.cufe || "c4a5b678901234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef12"}
-                  </Typography>
-                </Box>
-                <Typography variant="caption" sx={{ fontSize: "0.6rem", color: "#2e7d32", fontWeight: 800, display: "block", mt: 0.5 }}>
-                  Documento de demostración, sin validez fiscal
-                </Typography>
-              </Box>
-            </>
-          )}
-
           <Divider sx={{ my: 1.2, borderStyle: "dashed", borderColor: "#888" }} />
 
           {/* Pie de Recibo */}
           <Box sx={{ textAlign: "center", fontSize: "0.68rem", color: "#555", mt: 1 }}>
             <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
-              {isPreCuenta
-                ? "¡PROPINA VOLUNTARIA - GRACIAS POR SU ATENCIÓN!"
-                : "¡GRACIAS POR SU COMPRA EN OXEN!"}
-            </Typography>
-            <Typography variant="caption" sx={{ display: "block" }}>
-              Síguenos en Instagram: @oxen.burgers
+              {business.receiptFooter || "¡Gracias por tu compra!"}
             </Typography>
             <Typography variant="caption" sx={{ display: "block", color: "#777", mt: 0.5, fontSize: "0.62rem" }}>
-              Software POS OXEN v2.0 • Popayán
+              Mesavia POS
             </Typography>
           </Box>
         </Box>
@@ -931,8 +653,8 @@ ${
       <DialogActions
         sx={{
           p: 2,
-          bgcolor: "#141419",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
+          bgcolor: "var(--panel)",
+          borderTop: "1px solid var(--line)",
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 1,
@@ -941,7 +663,7 @@ ${
         <Button
           onClick={onClose}
           startIcon={<CloseIcon />}
-          sx={{ color: "#888899", textTransform: "none", fontWeight: 700 }}
+          sx={{ color: "var(--muted)", textTransform: "none", fontWeight: 700 }}
         >
           Cerrar
         </Button>
@@ -950,15 +672,15 @@ ${
           <Button
             variant="outlined"
             onClick={() => generateReceiptPdf(data)}
-            startIcon={<PictureAsPdfIcon sx={{ color: "#ff5252" }} />}
+            startIcon={<PictureAsPdfIcon sx={{ color: "var(--bad)" }} />}
             sx={{
-              color: "#ff8a80",
-              borderColor: "rgba(255, 82, 82, 0.35)",
+              color: "var(--bad)",
+              borderColor: "var(--bad)",
               textTransform: "none",
               borderRadius: "14px",
               fontWeight: 700,
               fontSize: "0.82rem",
-              "&:hover": { borderColor: "#ff5252", bgcolor: "rgba(255, 82, 82, 0.1)" },
+              "&:hover": { borderColor: "var(--bad)", bgcolor: "var(--bad-soft)" },
             }}
           >
             Sacar PDF
@@ -967,15 +689,15 @@ ${
           <Button
             variant="outlined"
             onClick={handleShareWhatsApp}
-            startIcon={<WhatsAppIcon sx={{ color: "#25D366" }} />}
+            startIcon={<WhatsAppIcon sx={{ color: "var(--ok)" }} />}
             sx={{
-              color: "white",
-              borderColor: "rgba(255,255,255,0.15)",
+              color: "var(--ink)",
+              borderColor: "var(--line-strong)",
               textTransform: "none",
               borderRadius: "14px",
               fontWeight: 700,
               fontSize: "0.82rem",
-              "&:hover": { borderColor: "#25D366", bgcolor: "rgba(37,211,102,0.1)" },
+              "&:hover": { borderColor: "var(--ok)", bgcolor: "var(--ok-soft)" },
             }}
           >
             WhatsApp
@@ -986,21 +708,17 @@ ${
             onClick={handlePrint}
             startIcon={<PrintIcon />}
             sx={{
-              bgcolor: "#f0b429",
-              color: "#000",
-              fontWeight: 900,
+              bgcolor: "var(--accent)",
+              color: "var(--on-accent)",
+              fontWeight: 800,
               textTransform: "none",
               borderRadius: "14px",
               fontSize: "0.85rem",
               px: 2,
-              "&:hover": { bgcolor: "#e5a93c" },
+              "&:hover": { bgcolor: "var(--accent)" },
             }}
           >
-            {isPreCuenta
-              ? "Imprimir Pre-Cuenta"
-              : isElectronic
-              ? "Imprimir demo de factura (80mm)"
-              : "Imprimir Factura"}
+            {isPreCuenta ? "Imprimir pre-cuenta" : "Imprimir recibo"}
           </Button>
         </Box>
       </DialogActions>

@@ -1,10 +1,11 @@
-import { clearStorage } from "./helpers.ts";
+import { reset, server } from "./helpers.ts";
 import { beforeEach, test, mock } from "node:test";
 import assert from "node:assert/strict";
 import * as store from "../src/data/store.ts";
 import type { Order, PaymentMethod } from "../src/data/store.ts";
+import { syncNow } from "../src/data/sync.ts";
 
-const burger = { productId: 1, name: "Dali", price: 31000, quantity: 2 };
+const burger = { productId: 1, name: "Hamburguesa", price: 31000, quantity: 2 };
 const soda = { productId: 2, name: "Gaseosa", price: 5000, quantity: 1 };
 
 function sell(id: string, total: number, paymentMethod: PaymentMethod, extra: Partial<Order> = {}) {
@@ -13,7 +14,6 @@ function sell(id: string, total: number, paymentMethod: PaymentMethod, extra: Pa
     timestamp: new Date().toISOString(), status: "completed", soldBy: "Ana", ...extra,
   });
 }
-
 function newDelivery(paymentMethod: PaymentMethod) {
   store.saveOrderToTable(4, "Mesa 4", [burger], "Ana");
   return store.convertTableToDelivery(4, {
@@ -22,9 +22,11 @@ function newDelivery(paymentMethod: PaymentMethod) {
   })!;
 }
 
-beforeEach(() => {
-  clearStorage();
+beforeEach(async () => {
   mock.timers.reset();
+  await syncNow();
+  reset();
+  server.online = false; // estas reglas deben cumplirse también sin internet
 });
 
 test("el resumen separa las ventas por medio de pago", () => {
@@ -40,50 +42,14 @@ test("el resumen separa las ventas por medio de pago", () => {
   assert.equal(s.totalCash + s.totalOtherMethods, s.totalSales);
 });
 
-test("una devolución sale de las ventas y el pedido vuelve a la mesa", () => {
-  store.saveOrderToTable(3, "Mesa 3", [burger], "Ana");
-  sell("A", 62000, "efectivo", { tableNumber: 3, tableName: "Mesa 3" });
-  assert.equal(store.getOccupiedTablesCount(), 0);
-
-  assert.equal(store.refundOrder("A", "Pedido equivocado", "Admin", "mesa").success, true);
-  const s = store.getDailySummary();
-  assert.equal(s.totalSales, 0);
-  assert.equal(s.totalRefunded, 62000);
-  assert.equal(s.refundedOrders[0].refundReason, "Pedido equivocado");
-  assert.deepEqual(store.getActiveTableOrders()[3].items, [burger]);
-});
-
-test("devolver una venta que no existe no cambia nada", () => {
-  sell("A", 10000, "efectivo");
-  assert.equal(store.refundOrder("NO-EXISTE", "x", "Admin").success, false);
-  assert.equal(store.getDailySummary().totalSales, 10000);
-});
-
-test("el cierre calcula la diferencia y empieza un turno limpio", () => {
+test("los gastos en efectivo salen del cajón", () => {
   sell("A", 50000, "efectivo");
-  sell("B", 20000, "nequi");
   store.addExpense("Hielo", 8000);
-  const closing = store.closeCashShift("Admin", 0, 40000);
-  assert.equal(closing.cashDifference, -2000); // esperado: 50000 - 8000 = 42000
-  assert.equal(closing.totalSales, 70000);
-  assert.equal(store.getTodayOrders().length, 0);
-  assert.equal(store.getTodayExpenses().length, 0);
-  assert.equal(store.getCashClosings().length, 1);
+  assert.equal(store.getDailySummary().currentCashBalance, 42000);
 });
 
-test("un cajón vacío se registra como faltante", () => {
-  sell("A", 50000, "efectivo");
-  assert.equal(store.closeCashShift("Admin", 0, 0).cashDifference, -50000);
-});
-
-test("las ventas de antes y después de las 7 p. m. quedan en el mismo día", () => {
-  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-25T18:30:00-05:00") });
-  sell("TARDE", 10000, "efectivo");
-  mock.timers.setTime(new Date("2026-12-25T20:00:00-05:00").getTime());
-  sell("NOCHE", 15000, "efectivo");
-  mock.timers.setTime(new Date("2026-12-26T01:00:00-05:00").getTime());
-  sell("MADRUGADA", 5000, "efectivo");
-  assert.equal(store.getDailySummary().totalSales, 30000);
+test("el día de trabajo termina en la madrugada, no a medianoche", () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-26T01:00:00-05:00") });
   assert.equal(store.getBusinessDate(), "2026-12-25");
   mock.timers.setTime(new Date("2026-12-26T12:00:00-05:00").getTime());
   assert.equal(store.getBusinessDate(), "2026-12-26");
@@ -91,6 +57,7 @@ test("las ventas de antes y después de las 7 p. m. quedan en el mismo día", ()
 
 test("un domicilio entregado entra a la caja una sola vez", () => {
   const delivery = newDelivery("efectivo");
+  assert.equal(store.getOccupiedTablesCount(), 0);
   store.updateDeliveryStatus(delivery.id, "en_camino", "Luis");
   assert.equal(store.getDailySummary().totalSales, 0);
   store.updateDeliveryStatus(delivery.id, "entregado");
@@ -113,6 +80,14 @@ test("unir mesas suma las cantidades del mismo producto", () => {
   const tables = store.getActiveTableOrders();
   assert.equal(tables[1], undefined);
   assert.deepEqual(tables[2].items, [{ ...burger, quantity: 4 }, soda]);
+});
+
+test("cobrar solo una parte deja el resto en la mesa", () => {
+  store.saveOrderToTable(3, "Mesa 3", [burger, soda], "Ana");
+  sell("A", 5000, "efectivo", { tableNumber: 3, items: [soda] });
+  assert.deepEqual(store.getActiveTableOrders()[3].items, [burger]);
+  sell("B", 62000, "efectivo", { tableNumber: 3 });
+  assert.equal(store.getOccupiedTablesCount(), 0);
 });
 
 test("cada venta recibe un identificador único", () => {

@@ -1,99 +1,92 @@
-# OXEN POS
+# Mesavia
 
-A point-of-sale web app for a small restaurant in Popayán, Colombia. Waiters take orders by table, staff track deliveries, and the manager closes the cash register at the end of the shift.
+Punto de venta para restaurantes con una o varias sucursales: mesas, domicilios, cobros, recibos de 80 mm y cierre de caja. Funciona en computador, tableta y celular, y sigue cobrando si se cae el internet.
 
-I manage a restaurant, and I built this around problems I see at work: orders that move between tables, deliveries that get lost, and cash that does not match at closing time.
+*Point of sale for restaurants with one or more branches. React 18, TypeScript, Express, PostgreSQL, Docker. The interface is in Spanish.*
 
-**Stack:** React 18, TypeScript, Vite, Material UI, jsPDF, Node.js, Express, TypeORM, PostgreSQL, Docker
+## Qué hace
 
-> The interface is in Spanish. [Resumen en español](#resumen-en-español)
+- **Varias sucursales:** cada una con sus mesas, ventas, gastos y cierre. El dueño ve un informe de todas.
+- **Mesas a la medida:** el dueño las agrega, quita, mueve, les cambia el nombre y las separa por zonas (salón, terraza) con el botón "Organizar mesas". Hasta 100 por sucursal.
+- **Todos los equipos ven lo mismo:** una mesa abierta en un celular aparece en los demás en unos 3 segundos. Si dos personas agregan a la misma mesa, se suman los dos pedidos.
+- **Sin internet:** la caja sigue vendiendo y envía todo cuando vuelve la conexión. Las devoluciones, el cierre y la administración sí necesitan internet.
+- **Roles:** dueño, administrador de sucursal y mesero.
+- **Colores de día y de noche:** cada persona elige el suyo desde su nombre, arriba a la derecha.
+- **Actividad:** quedan registrados descuentos, anulaciones, devoluciones, cambios de precio y ventas a un precio distinto al del menú.
+- **Monedas:** pesos colombianos, libras y euros. El impuesto se muestra incluido en el precio, con un solo porcentaje por negocio.
+- **Varios clientes en una instalación:** cada negocio solo ve sus datos.
 
-## What it does
+## Qué no hace todavía
 
-- **Tables:** 8 tables with their open order, elapsed time and running total. Move an order to another table, merge two tables, or turn a table order into a delivery.
-- **Deliveries:** in preparation, on the way, delivered. Returning customers are saved and autocompleted.
-- **Payments:** cash with change calculation, card, Bancolombia QR, Nequi and Daviplata. Refunds are recorded with a reason.
-- **Receipts:** 80 mm thermal format, PDF download, and a prepared message to share on WhatsApp.
-- **Cash closing:** totals by payment method, including delivered orders, expenses, counted cash and the difference. It will not close while tables or deliveries are still unpaid.
-- **Roles:** administrator and waiter, with different permissions.
-
-## Current status
-
-This is a working prototype, not production software.
-
-| Area | Today |
+| Tema | Estado |
 |---|---|
-| Sales and refunds | Saved in the browser first, then copied to PostgreSQL through the API. With no connection they wait in a queue and are sent later |
-| Screens | They still read from the browser (`localStorage`), so each device shows only its own data |
-| Open tables, deliveries, customers and closings | Browser only |
-| API security | The API does not check who is calling. Run it on a local network, not on the internet |
-| Login | Demo accounts checked in the browser. Not secure for real use |
-| Electronic invoice (DIAN) | Simulation only. It has no tax validity and nothing is sent to DIAN |
-| Automated tests | Totals, refunds, cash closing, deliveries, offline queue, and the sales API against a real PostgreSQL. They run on every push |
+| Factura electrónica (DIAN u otra) | No incluida. El recibo no es una factura electrónica. En Colombia hay que conectarla con un proveedor autorizado antes de venderlo a quien esté obligado |
+| España, Francia, Alemania, Italia | No ofrecerlo: esos países piden sistemas de caja certificados o adaptados |
+| Cobro con tarjeta | Se registra el medio de pago; el cobro se hace en el datáfono |
+| Pantalla de cocina, inventario | No incluidos |
+| Varias tarifas de impuesto | Un solo porcentaje por negocio |
+| Menú o precios distintos por sucursal | El menú es el mismo en todas |
+| Recuperar contraseña por correo | La restablece un administrador. Si el dueño pierde la suya, hay que hacerlo desde el servidor |
 
-## Next steps
+## Instalarlo
 
-1. Replace the demo login with real authentication and hashed passwords, and protect the API with it.
-2. Read sales from the API, so all devices share the same data.
-3. Move open tables, deliveries, customers and closings to PostgreSQL.
-
-## Run it
-
-With Docker:
+Necesita Docker.
 
 ```bash
-cp .env.example .env   # change the passwords and JWT_SECRET
-docker compose up --build
+cp .env.example .env     # escribe POSTGRES_PASSWORD y SETUP_CODE
+docker compose up -d --build
 ```
 
-- Web app: http://localhost:3000
-- API: http://localhost:8080/api/health
+Abre http://localhost:8080 y crea el negocio con el `SETUP_CODE`.
 
-Without Docker (Node.js 18 or later), the web app works on its own:
+**Antes de usarlo con clientes reales:**
+
+1. Ponlo detrás de HTTPS (Caddy, Cloudflare o Render) y escribe `TRUST_PROXY=1`. Sin HTTPS, las contraseñas viajan sin protección.
+2. Copia la carpeta `copias/` a otro lugar. Se crea una copia cada noche, pero queda en el mismo equipo.
+3. Prueba restaurar una copia en otra base: `pg_restore -d OTRA_BASE copias/ARCHIVO.dump`.
+
+Para registrar otro cliente en la misma instalación:
 
 ```bash
-cd pos-system/frontend
-npm install
-npm run dev
+docker compose exec app node dist/crear-negocio.js "Negocio" "Sucursal" CO "Nombre del dueño" usuario
 ```
 
-This way sales stay in the browser. To copy them to PostgreSQL, run the backend too and set `VITE_SYNC_SALES=true`.
+Los países son `CO`, `GB`, `IE` y `NL`. Muestra una contraseña temporal que la persona cambia al entrar.
 
-The demo accounts are in `pos-system/frontend/src/data/store.ts`.
+## Seguridad
 
-## Tests
+- Contraseñas con scrypt y mínimo 10 caracteres. Las temporales se cambian al primer ingreso.
+- La sesión es una cookie que la página no puede leer. En la base solo se guarda su huella, y termina a las 16 horas.
+- Tras 8 intentos fallidos la cuenta se bloquea 15 minutos. También hay un límite por dirección.
+- Cada solicitud comprueba en el servidor el usuario, su rol, su negocio y su sucursal.
+- El servidor vuelve a hacer las cuentas de cada venta y suma el cierre con lo que tiene guardado.
+- Al salir se borran del equipo las ventas y los clientes, salvo que falte algo por enviar.
+
+No ha pasado por una auditoría externa.
+
+## Desarrollo
 
 ```bash
-cd pos-system/frontend && npm test     # Node.js 22.18 or later, no extra packages
-
-cd pos-system/backend                  # needs an empty PostgreSQL database with "test" in its name
-DATABASE_URL=postgresql://pos:pospwd@localhost:5432/posdb_test npm test
+cd pos-system/backend && npm install && DATABASE_URL=postgresql://... npm run dev
+cd pos-system/frontend && npm install && npm run dev
 ```
 
-## How a sale is saved
+Pruebas (la base del servidor debe llevar `test` en el nombre, porque se vacía):
 
-1. The till creates the sale with a unique `uid` and saves it in the browser.
-2. It sends `PUT /api/sales/:uid`. If that fails, it tries again every 15 seconds and when the connection comes back.
-3. The API checks the data and saves it. Sending the same sale twice does not duplicate it, and a late retry cannot undo a refund.
-
-Customer data typed for the demo invoice is not sent to the API.
-
-## Project structure
+```bash
+cd pos-system/frontend && npm test
+cd pos-system/backend && DATABASE_URL=postgresql://.../mesavia_test npm test
+```
 
 ```
 pos-system/
-├── frontend/src/
-│   ├── components/   # tables, deliveries, payment, receipts, cash closing
-│   └── data/         # menu, business rules (store.ts) and sending sales (salesSync.ts)
-├── frontend/test/
-├── backend/src/      # Express API, TypeORM entities and migration
-└── backend/test/
+├── backend/src/      # auth (acceso), admin (menú, usuarios, informes), branch (mesas, ventas, caja)
+└── frontend/src/
+    ├── estilo.css    # colores y letras: se cambian aquí
+    ├── components/   # pantallas (ui.tsx tiene las piezas comunes)
+    └── data/         # reglas (store.ts), datos compartidos entre equipos (sync.ts) y sesión
 ```
 
-## Resumen en español
-
-Sistema de punto de venta para un restaurante pequeño: mesas, domicilios, cobros, recibos de 80 mm y cierre de caja. Es un prototipo funcional. Las ventas se guardan en el navegador y se copian a PostgreSQL; las mesas, los domicilios y los clientes siguen solo en el navegador. El inicio de sesión es de demostración y la factura electrónica es una simulación sin validez fiscal: no envía nada a la DIAN.
-
-## Author
+## Autor
 
 Jhon Alejandro Beleño Garzón · [github.com/JaponPLX](https://github.com/JaponPLX)

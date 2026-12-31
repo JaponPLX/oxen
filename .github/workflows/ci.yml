@@ -33,17 +33,17 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: pos
-          POSTGRES_PASSWORD: pospwd
-          POSTGRES_DB: posdb_test
+          POSTGRES_PASSWORD: pos
+          POSTGRES_DB: mesavia_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U pos -d posdb_test"
+          --health-cmd "pg_isready -U pos -d mesavia_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://pos:pospwd@localhost:5432/posdb_test
+      DATABASE_URL: postgresql://pos:pos@localhost:5432/mesavia_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,21 +51,22 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: solo-para-ci
+      SETUP_CODE: solo-para-ci
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build
-      - name: Save a sale through the web container and read it from PostgreSQL
+      - name: Create a business through the container and sign in
         run: |
-          for i in $(seq 30); do
-            curl -s localhost:3000/api/health | grep -q '"database":true' && break
-            sleep 2
-          done
-          curl --fail-with-body -X PUT localhost:3000/api/sales/7f0c1d52-6f0e-4b7e-9a55-0d6b3f1c2a11 \
-            -H 'Content-Type: application/json' \
-            -d '{"id":"OX-CI","total":31000,"paymentMethod":"nequi","amountPaid":31000,"change":0,"items":[{"productId":1,"name":"Dali","price":31000,"quantity":1}],"soldBy":"CI","timestamp":"2026-12-25T23:30:00.000Z","status":"completed"}'
-          test "$(docker compose exec -T db psql -U pos -d posdb -tAc 'SELECT total FROM sale')" = "31000"
+          for i in $(seq 30); do curl -s localhost:8080/api/health | grep -q '"database":true' && break; sleep 2; done
+          H='-H Content-Type:application/json -H X-Mesavia:1'
+          curl -sf $H localhost:8080/api/setup -d '{"code":"solo-para-ci","businessName":"CI","branchName":"Uno","country":"CO","name":"CI","username":"ci.dueno","password":"clave-solo-de-ci"}'
+          curl -sf -c jar $H localhost:8080/api/auth/login -d '{"username":"ci.dueno","password":"clave-solo-de-ci"}'
+          curl -sf -b jar localhost:8080/api/auth/me | grep -q '"Uno"'
       - if: failure()
         run: docker compose logs

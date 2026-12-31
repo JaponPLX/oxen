@@ -1,8 +1,9 @@
 // src/components/Mesas.tsx
 // Control de mesas con diseño moderno ultra-sleek, pre-cuenta y cobro directo
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Box,
+  Drawer,
   Typography,
   Chip,
   Button,
@@ -21,6 +22,7 @@ import {
   Snackbar,
   Alert,
   InputAdornment,
+  useMediaQuery,
 } from "@mui/material";
 import TableRestaurantIcon from "@mui/icons-material/TableRestaurant";
 import AddShoppingCartIcon from "@mui/icons-material/AddShoppingCart";
@@ -40,7 +42,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import SearchIcon from "@mui/icons-material/Search";
 import {
-  RESTAURANT_TABLES,
+  getTables,
   getActiveTableOrders,
   TableInfo,
   TableOrder,
@@ -54,8 +56,14 @@ import {
   Customer,
   PaymentMethod,
 } from "../data/store";
-import { formatPrice } from "../data/menu";
-import Payment from "./Payment";
+import { formatPrice, moneyText, parseMoney } from "../data/menu";
+import { getBusiness } from "../data/session";
+import { getVersion } from "../data/sync";
+import { useClock, useStoreVersion } from "../data/useStore";
+import Payment, { METHODS } from "./Payment";
+import { COLS, zonesOf } from "../data/plano";
+import OrganizarMesas, { isOrganizing, startOrganizing } from "./OrganizarMesas";
+import { Board, boardMain, boardSide, Cut, Line, Page, TableTop, tableText, Ticket, ZoneTab } from "./ui";
 import ReceiptModal, { ReceiptData } from "./ReceiptModal";
 
 interface MesasProps {
@@ -69,14 +77,25 @@ export default function Mesas({
   onOpenTableOrder,
   onRefresh,
 }: MesasProps) {
-  const [statusFilter, setStatusFilter] = useState<"todas" | "libres" | "ocupadas">("todas");
-  const [activeTableOrders, setActiveTableOrders] = useState<Record<number, TableOrder>>(
-    getActiveTableOrders()
-  );
+  useStoreVersion();
+  useClock();
+  const wide = useMediaQuery("(min-width:900px)");
+  const RESTAURANT_TABLES = getTables();
+  const { paymentMethods, deliveryFees } = getBusiness();
+  const activeTableOrders = getActiveTableOrders();
   const [detailTable, setDetailTable] = useState<{
     info: TableInfo;
     order: TableOrder;
   } | null>(null);
+
+  // Si otro equipo cambia o cobra la mesa que está abierta en pantalla, se muestra lo actual.
+  const version = getVersion();
+  useEffect(() => {
+    setDetailTable((d) => {
+      const order = d && getActiveTableOrders()[d.info.id];
+      return order ? { info: d.info, order } : null;
+    });
+  }, [version]);
 
   const [payingTable, setPayingTable] = useState<{
     info: TableInfo;
@@ -99,10 +118,10 @@ export default function Mesas({
   const [deliveryCustName, setDeliveryCustName] = useState("");
   const [deliveryCustPhone, setDeliveryCustPhone] = useState("");
   const [deliveryCustAddress, setDeliveryCustAddress] = useState("");
-  const [deliveryCustNeighborhood, setDeliveryCustNeighborhood] = useState("El Recuerdo");
+  const [deliveryCustNeighborhood, setDeliveryCustNeighborhood] = useState("");
   const [deliveryCustNotes, setDeliveryCustNotes] = useState("");
-  const [deliveryFee, setDeliveryFee] = useState<number>(5000);
-  const [deliveryPayMethod, setDeliveryPayMethod] = useState<PaymentMethod>("efectivo");
+  const [deliveryFee, setDeliveryFee] = useState(moneyText(deliveryFees[0] ?? 0));
+  const [deliveryPayMethod, setDeliveryPayMethod] = useState<PaymentMethod>(paymentMethods[0] as PaymentMethod);
   const [customerSearchQuery, setCustomerSearchQuery] = useState("");
 
   const [mergeModal, setMergeModal] = useState<{
@@ -111,8 +130,9 @@ export default function Mesas({
     targetTableId: number;
   } | null>(null);
 
-  const [showAddProductPicker, setShowAddProductPicker] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [organizing, setOrganizing] = useState(() => currentUser.isOwner && isOrganizing());
+  const [onlyZone, setOnlyZone] = useState("");
 
   const customersList = getCustomers();
 
@@ -120,7 +140,7 @@ export default function Mesas({
     setDeliveryCustName(cust.name);
     setDeliveryCustPhone(cust.phone);
     setDeliveryCustAddress(cust.address);
-    setDeliveryCustNeighborhood(cust.neighborhood || "El Recuerdo");
+    setDeliveryCustNeighborhood(cust.neighborhood || "");
     if (cust.notes) setDeliveryCustNotes(cust.notes);
     setCustomerSearchQuery("");
   };
@@ -158,7 +178,7 @@ export default function Mesas({
       customerAddress: deliveryCustAddress,
       neighborhood: deliveryCustNeighborhood,
       notes: deliveryCustNotes,
-      deliveryFee: Number(deliveryFee) || 0,
+      deliveryFee: parseMoney(deliveryFee) ?? 0,
       paymentMethod: deliveryPayMethod,
       takenBy: currentUser.name,
     });
@@ -172,9 +192,9 @@ export default function Mesas({
       setDeliveryCustName("");
       setDeliveryCustPhone("");
       setDeliveryCustAddress("");
-      setDeliveryCustNeighborhood("El Recuerdo");
+      setDeliveryCustNeighborhood("");
       setDeliveryCustNotes("");
-      setDeliveryFee(5000);
+      setDeliveryFee(moneyText(deliveryFees[0] ?? 0));
       reloadTables();
     }
   };
@@ -197,20 +217,10 @@ export default function Mesas({
   };
 
   const reloadTables = () => {
-    setActiveTableOrders(getActiveTableOrders());
     onRefresh();
   };
 
   const occupiedCount = Object.keys(activeTableOrders).length;
-  const freeCount = RESTAURANT_TABLES.length - occupiedCount;
-
-  const filteredTables = RESTAURANT_TABLES.filter((t) => {
-    const isOcc = !!activeTableOrders[t.id] && activeTableOrders[t.id].items.length > 0;
-    if (statusFilter === "libres") return !isOcc;
-    if (statusFilter === "ocupadas") return isOcc;
-    return true;
-  });
-
   const calculateTableTotal = (order?: TableOrder) => {
     if (!order) return 0;
     return order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -224,7 +234,7 @@ export default function Mesas({
   const formatElapsed = (isoDate: string) => {
     const diffMs = Date.now() - new Date(isoDate).getTime();
     const mins = Math.floor(diffMs / 60000);
-    if (mins < 1) return "Recién abierta";
+    if (mins < 1) return "un momento";
     if (mins < 60) return `${mins} min`;
     const hours = Math.floor(mins / 60);
     return `${hours}h ${mins % 60}m`;
@@ -249,7 +259,7 @@ export default function Mesas({
 
   const handleCancelTableOrder = (tableId: number) => {
     if (currentUser.role !== "admin") {
-      alert("Permiso denegado: Solo el administrador (oxenadmin) puede cancelar y anular comandas.");
+      alert("Permiso denegado: solo un administrador puede anular una mesa.");
       return;
     }
     if (window.confirm("¿Seguro que deseas cancelar y liberar esta mesa?")) {
@@ -259,845 +269,132 @@ export default function Mesas({
     }
   };
 
-  const isMesero = currentUser.role === "mesero";
 
-  return (
-    <Box
-      sx={{
-        p: { xs: 2, md: 3.5 },
-        height: "100vh",
-        overflowY: "auto",
-        bgcolor: "#0d0d11",
-        color: "white",
-        "&::-webkit-scrollbar": { width: 6 },
-        "&::-webkit-scrollbar-thumb": {
-          bgcolor: "rgba(255,255,255,0.08)",
-          borderRadius: 3,
-        },
-      }}
-    >
-      {/* ═══════ HEADER MODERNO DE SALÓN PRINCIPAL ═══════ */}
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 2,
-          mb: 3.5,
-        }}
-      >
-        <Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-            <Box
-              sx={{
-                width: 38,
-                height: 38,
-                borderRadius: "12px",
-                bgcolor: "rgba(240, 180, 41, 0.12)",
-                color: "#f0b429",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <TableRestaurantIcon sx={{ fontSize: 22 }} />
+  const openTables = RESTAURANT_TABLES.filter((t) => activeTableOrders[t.id]);
+  const otherFree = (id: number) => RESTAURANT_TABLES.find((t) => !activeTableOrders[t.id] && t.id !== id);
+
+  const renderTicket = (drawer = false) => {
+    if (!detailTable) {
+      return (
+        <Board>
+          <Ticket title="Todas las mesas" note={occupiedCount ? "Toca una mesa para ver su cuenta" : "Toca una mesa para tomar un pedido"}>
+            <Cut />
+            <Line label="Mesas ocupadas" value={`${occupiedCount} de ${RESTAURANT_TABLES.length}`} />
+            <Line label="Por cobrar" value={totalSalonBalance} strong />
+          </Ticket>
+        </Board>
+      );
+    }
+    const { info, order } = detailTable;
+    const total = calculateTableTotal(order);
+    const others = openTables.filter((t) => t.id !== info.id);
+    const free = otherFree(info.id);
+    return (
+      <Board
+        drawer={drawer}
+        actions={
+          <>
+            <Button size="large" sx={boardMain} onClick={() => { setDetailTable(null); setPayingTable({ info, order }); }}>Cobrar {formatPrice(total)}</Button>
+            <Button sx={{ ...boardSide, minHeight: 46 }} onClick={() => { setDetailTable(null); onOpenTableOrder(info); }}>Agregar productos</Button>
+            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
+              <Button sx={boardSide} onClick={() => handleOpenPreReceipt(info, order)}>Pre-cuenta</Button>
+              <Button sx={boardSide} disabled={RESTAURANT_TABLES.length < 2}
+                onClick={() => setMoveModal({ open: true, fromTableId: info.id, toTableId: (free ?? RESTAURANT_TABLES.find((t) => t.id !== info.id)!).id })}>Cambiar de mesa</Button>
+              <Button sx={boardSide} disabled={!others.length} onClick={() => setMergeModal({ open: true, sourceTableId: info.id, targetTableId: others[0].id })}>Unir con otra</Button>
+              <Button sx={boardSide} onClick={() => setDeliveryModal({ open: true, tableId: info.id })}>Pasar a domicilio</Button>
             </Box>
-            <Typography variant="h4" fontWeight={900} color="white" sx={{ fontSize: "1.7rem" }}>
-              Salón Principal
-            </Typography>
-          </Box>
-          <Typography variant="caption" sx={{ color: "#777788", mt: 0.5, display: "block" }}>
-            8 Mesas activas • Control de comandas, pre-cuenta y cobro directo en tiempo real
-          </Typography>
-        </Box>
-
-        {/* Filtros de Estado (Pills) */}
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-          {totalSalonBalance > 0 && (
-            <Chip
-              label={`En Salón: ${formatPrice(totalSalonBalance)}`}
-              sx={{
-                bgcolor: "rgba(240,180,41,0.15)",
-                color: "#f0b429",
-                border: "1px solid rgba(240,180,41,0.35)",
-                fontWeight: 900,
-                borderRadius: "20px",
-                px: 1,
-              }}
-            />
-          )}
-          <Chip
-            label={`Todas (${RESTAURANT_TABLES.length})`}
-            onClick={() => setStatusFilter("todas")}
-            sx={{
-              bgcolor: statusFilter === "todas" ? "rgba(240,180,41,0.15)" : "#16161c",
-              color: statusFilter === "todas" ? "#f0b429" : "#888899",
-              border: statusFilter === "todas" ? "1px solid #f0b429" : "1px solid rgba(255,255,255,0.06)",
-              fontWeight: 800,
-              cursor: "pointer",
-              borderRadius: "20px",
-              px: 1,
-              "&:hover": { color: "white", bgcolor: "#202028" },
-            }}
-          />
-          <Chip
-            label={`${freeCount} Libres`}
-            onClick={() => setStatusFilter("libres")}
-            sx={{
-              bgcolor: statusFilter === "libres" ? "rgba(105,240,174,0.15)" : "#16161c",
-              color: statusFilter === "libres" ? "#69f0ae" : "#888899",
-              border: statusFilter === "libres" ? "1px solid #69f0ae" : "1px solid rgba(255,255,255,0.06)",
-              fontWeight: 800,
-              cursor: "pointer",
-              borderRadius: "20px",
-              px: 1,
-              "&:hover": { color: "#69f0ae", bgcolor: "#202028" },
-            }}
-          />
-          <Chip
-            label={`${occupiedCount} Ocupadas`}
-            onClick={() => setStatusFilter("ocupadas")}
-            sx={{
-              bgcolor: statusFilter === "ocupadas" ? "rgba(255,82,82,0.15)" : "#16161c",
-              color: statusFilter === "ocupadas" ? "#ff5252" : "#888899",
-              border: statusFilter === "ocupadas" ? "1px solid #ff5252" : "1px solid rgba(255,255,255,0.06)",
-              fontWeight: 800,
-              cursor: "pointer",
-              borderRadius: "20px",
-              px: 1,
-              "&:hover": { color: "#ff5252", bgcolor: "#202028" },
-            }}
-          />
-        </Box>
-      </Box>
-
-      {/* ═══════ GRID DE TARJETAS DE MESA ═══════ */}
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "1fr",
-            sm: "repeat(2, 1fr)",
-            md: "repeat(3, 1fr)",
-            xl: "repeat(4, 1fr)",
-          },
-          gap: 2.5,
-          pb: 4,
-        }}
+            {currentUser.role === "admin" && (
+              <Button sx={{ color: "#ffb3c1" }} onClick={() => handleCancelTableOrder(info.id)}>Anular la mesa</Button>
+            )}
+          </>
+        }
       >
-        {filteredTables.map((table) => {
-          const order = activeTableOrders[table.id];
-          const isOccupied = !!order && order.items.length > 0;
-          const tableTotal = calculateTableTotal(order);
-          const totalItems = order
-            ? order.items.reduce((s, i) => s + i.quantity, 0)
-            : 0;
+        <Ticket title={info.name} note={`${order.openedBy || "Caja"}, hace ${formatElapsed(order.openedAt)}`}>
+          <Cut />
+          {order.items.map((i) => (
+            <Box key={i.productId} sx={{ display: "flex", gap: 1.2, py: 0.6 }}>
+              <Typography className="cifra" sx={{ fontWeight: 700, minWidth: 22 }}>{i.quantity}</Typography>
+              <Typography sx={{ flex: 1 }}>{i.name}</Typography>
+              <Typography className="cifra" sx={{ fontWeight: 600 }}>{formatPrice(i.price * i.quantity)}</Typography>
+            </Box>
+          ))}
+          {order.notes && <Typography variant="body2" sx={{ mt: 1, p: 1, bgcolor: "var(--warn-soft)", color: "var(--warn)", borderRadius: "6px" }}>{order.notes}</Typography>}
+          <Cut />
+          <Line label="Total" value={total} strong />
+        </Ticket>
+      </Board>
+    );
+  };
 
+  const zones = zonesOf(RESTAURANT_TABLES as { zone: string }[]);
+  const shownZone = zones.includes(onlyZone) ? onlyZone : "";
+
+  /** En pantallas grandes cada mesa sale en su lugar del plano; en el celular, en orden y más grandes. */
+  const renderZone = (tables: TableInfo[]) => {
+    const placed = wide && tables.every((t) => t.col !== undefined);
+    const left = Math.min(...tables.map((t) => t.col ?? 0)), top = Math.min(...tables.map((t) => t.row ?? 0));
+    const cols = Math.min(COLS, Math.max(4, ...tables.map((t) => (t.col ?? 0) - left + 1)));
+    return (
+      <Box sx={{
+        display: "grid", gap: { xs: 1.5, md: 2 }, maxWidth: placed ? cols * 200 : 1100,
+        gridTemplateColumns: placed ? `repeat(${cols}, minmax(100px, 1fr))` : { xs: `repeat(${RESTAURANT_TABLES.length > 10 ? 3 : 2}, minmax(0, 1fr))`, sm: "repeat(auto-fill, minmax(140px, 1fr))" },
+      }}>
+        {tables.map((table) => {
+          const order = activeTableOrders[table.id];
+          const long = order && Date.now() - new Date(order.openedAt).getTime() > 3600_000;
           return (
             <Box
-              key={table.id}
+              key={table.id} component="button"
+              aria-label={order ? `${table.name}, ocupada, ${formatPrice(calculateTableTotal(order))}` : `${table.name}, libre`}
+              onClick={() => (order ? setDetailTable({ info: table, order }) : onOpenTableOrder(table))}
               sx={{
-                bgcolor: isOccupied ? "#181820" : "#141419",
-                border: isOccupied
-                  ? "1px solid rgba(240, 180, 41, 0.4)"
-                  : "1px solid rgba(255,255,255,0.06)",
-                borderRadius: "18px",
-                p: 2.5,
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                minHeight: 220,
-                transition: "all 0.18s ease",
-                boxShadow: isOccupied
-                  ? "0 4px 20px rgba(0,0,0,0.5)"
-                  : "0 2px 10px rgba(0,0,0,0.3)",
-                "&:hover": {
-                  transform: "translateY(-3px)",
-                  borderColor: isOccupied ? "#f0b429" : "rgba(255,255,255,0.15)",
-                  boxShadow: "0 8px 25px rgba(0,0,0,0.6)",
-                },
+                position: "relative", containerType: "inline-size", aspectRatio: "1", border: 0, p: 0, bgcolor: "transparent", font: "inherit", cursor: "pointer", borderRadius: "20px", color: order ? "var(--on-brand)" : "var(--muted)",
+                ...(placed && { gridColumn: table.col! - left + 1, gridRow: table.row! - top + 1 }),
               }}
             >
-              {/* Parte Superior: Cabecera Mesa */}
-              <Box>
-                <Box
-                  sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    mb: 1.5,
-                  }}
-                >
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-                    <Box
-                      sx={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: "14px",
-                        bgcolor: isOccupied ? "rgba(240, 180, 41, 0.15)" : "#1e1e26",
-                        color: isOccupied ? "#f0b429" : "#666677",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <TableRestaurantIcon sx={{ fontSize: 24 }} />
-                    </Box>
-                    <Box>
-                      <Typography variant="h6" fontWeight={800} color="white" sx={{ fontSize: "1.05rem" }}>
-                        {table.name}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "#777788" }}>
-                        Capacidad: {table.capacity} comensales
-                      </Typography>
-                    </Box>
-                  </Box>
-
-                  {/* Estado Badge */}
-                  <Chip
-                    label={isOccupied ? "Ocupada" : "Libre"}
-                    size="small"
-                    sx={{
-                      fontWeight: 800,
-                      fontSize: "0.72rem",
-                      borderRadius: "12px",
-                      bgcolor: isOccupied ? "rgba(255,82,82,0.15)" : "rgba(105,240,174,0.12)",
-                      color: isOccupied ? "#ff5252" : "#69f0ae",
-                      border: isOccupied
-                        ? "1px solid rgba(255,82,82,0.3)"
-                        : "1px solid rgba(105,240,174,0.3)",
-                    }}
-                  />
-                </Box>
-
-                {/* Si la mesa está ocupada: detalles de la orden */}
-                {isOccupied ? (
-                  <Box
-                    sx={{
-                      my: 1,
-                      p: 1.4,
-                      borderRadius: "14px",
-                      bgcolor: "#111116",
-                      border: "1px solid rgba(255,255,255,0.04)",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.8 }}>
-                      <Typography variant="caption" sx={{ color: "#888899" }}>
-                        {totalItems} producto{totalItems !== 1 ? "s" : ""}
-                      </Typography>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                        <AccessTimeIcon sx={{ fontSize: 13, color: "#f0b429" }} />
-                        <Typography variant="caption" sx={{ color: "#f0b429", fontWeight: 700 }}>
-                          {formatElapsed(order.openedAt)}
-                        </Typography>
-                      </Box>
-                    </Box>
-
-                    {/* Mini resumen de platos */}
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "#aaaabb",
-                        display: "block",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        fontSize: "0.74rem",
-                        mb: 0.8,
-                      }}
-                    >
-                      {order.items.map((i) => `${i.quantity}x ${i.name}`).join(" • ")}
-                    </Typography>
-
-                    {/* Total acumulado */}
-                    <Typography
-                      variant="h5"
-                      fontWeight={900}
-                      sx={{ color: "#ffffff", fontSize: "1.25rem", letterSpacing: 0.3 }}
-                    >
-                      {formatPrice(tableTotal)}
-                    </Typography>
-                  </Box>
-                ) : (
-                  <Box
-                    sx={{
-                      my: 2,
-                      py: 2.5,
-                      textAlign: "center",
-                      borderRadius: "14px",
-                      bgcolor: "rgba(255,255,255,0.02)",
-                      border: "1px dashed rgba(255,255,255,0.06)",
-                    }}
-                  >
-                    <Typography variant="body2" sx={{ color: "#666677", fontWeight: 600 }}>
-                      Mesa Disponible
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: "#444455" }}>
-                      Toca "Tomar Pedido" para abrirla
-                    </Typography>
-                  </Box>
-                )}
-              </Box>
-
-              {/* Botones de Acción */}
-              <Box sx={{ mt: 1.5 }}>
-                {isOccupied ? (
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                    {/* Fila 1: Cobrar (Oro) y Factura / Pre-Cuenta */}
-                    <Box sx={{ display: "flex", gap: 1 }}>
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="contained"
-                        onClick={() => setPayingTable({ info: table, order })}
-                        startIcon={<PaymentsIcon sx={{ fontSize: 16 }} />}
-                        sx={{
-                          bgcolor: "#f0b429",
-                          color: "#000",
-                          borderRadius: "12px",
-                          textTransform: "none",
-                          fontSize: "0.82rem",
-                          fontWeight: 900,
-                          py: 0.9,
-                          boxShadow: "0 2px 10px rgba(240, 180, 41, 0.25)",
-                          "&:hover": { bgcolor: "#e5a93c" },
-                        }}
-                      >
-                        Cobrar
-                      </Button>
-
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="outlined"
-                        onClick={() => handleOpenPreReceipt(table, order)}
-                        startIcon={<ReceiptLongIcon sx={{ fontSize: 16 }} />}
-                        sx={{
-                          color: "#f0b429",
-                          borderColor: "rgba(240, 180, 41, 0.4)",
-                          borderRadius: "12px",
-                          textTransform: "none",
-                          fontSize: "0.8rem",
-                          fontWeight: 800,
-                          py: 0.9,
-                          "&:hover": { bgcolor: "rgba(240, 180, 41, 0.1)", borderColor: "#f0b429" },
-                        }}
-                      >
-                        Factura
-                      </Button>
-                    </Box>
-
-                    {/* Fila 2: + Agregar Producto y Detalle */}
-                    <Box sx={{ display: "flex", gap: 1 }}>
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="outlined"
-                        onClick={() => onOpenTableOrder(table, order.items)}
-                        startIcon={<AddShoppingCartIcon sx={{ fontSize: 15 }} />}
-                        sx={{
-                          color: "white",
-                          borderColor: "rgba(255, 255, 255, 0.15)",
-                          borderRadius: "12px",
-                          textTransform: "none",
-                          fontSize: "0.78rem",
-                          fontWeight: 700,
-                          py: 0.7,
-                          "&:hover": { borderColor: "#f0b429", bgcolor: "rgba(240, 180, 41, 0.08)", color: "#f0b429" },
-                        }}
-                      >
-                        + Agregar Producto
-                      </Button>
-
-                      <IconButton
-                        size="small"
-                        onClick={() => setDetailTable({ info: table, order })}
-                        title="Ver detalle comanda"
-                        sx={{
-                          color: "#888899",
-                          bgcolor: "#1a1a22",
-                          borderRadius: "12px",
-                          border: "1px solid rgba(255, 255, 255, 0.06)",
-                          px: 1.2,
-                          "&:hover": { color: "white", bgcolor: "#22222e" },
-                        }}
-                      >
-                        <VisibilityIcon sx={{ fontSize: 18 }} />
-                      </IconButton>
-                    </Box>
-
-                    {/* Fila 3: Cambiar Mesa y A Domicilio */}
-                    <Box sx={{ display: "flex", gap: 1 }}>
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="outlined"
-                        onClick={() => {
-                          const firstFree = RESTAURANT_TABLES.find(
-                            (t) => !activeTableOrders[t.id] && t.id !== table.id
-                          );
-                          setMoveModal({
-                            open: true,
-                            fromTableId: table.id,
-                            toTableId: firstFree ? firstFree.id : (table.id === 1 ? 2 : 1),
-                          });
-                        }}
-                        startIcon={<SwapHorizIcon sx={{ fontSize: 15 }} />}
-                        sx={{
-                          color: "#aaa",
-                          borderColor: "rgba(255, 255, 255, 0.08)",
-                          borderRadius: "10px",
-                          textTransform: "none",
-                          fontSize: "0.72rem",
-                          fontWeight: 600,
-                          py: 0.5,
-                          "&:hover": { borderColor: "#fff", color: "#fff", bgcolor: "rgba(255,255,255,0.04)" },
-                        }}
-                      >
-                        Cambiar Mesa
-                      </Button>
-
-                      <Button
-                        fullWidth
-                        size="small"
-                        variant="outlined"
-                        onClick={() => setDeliveryModal({ open: true, tableId: table.id })}
-                        startIcon={<DeliveryDiningIcon sx={{ fontSize: 15 }} />}
-                        sx={{
-                          color: "#64b5f6",
-                          borderColor: "rgba(100, 181, 246, 0.3)",
-                          borderRadius: "10px",
-                          textTransform: "none",
-                          fontSize: "0.72rem",
-                          fontWeight: 600,
-                          py: 0.5,
-                          "&:hover": { borderColor: "#64b5f6", bgcolor: "rgba(100, 181, 246, 0.08)" },
-                        }}
-                      >
-                        A Domicilio
-                      </Button>
-                    </Box>
-                  </Box>
-                ) : (
-                  <Button
-                    fullWidth
-                    variant="contained"
-                    onClick={() => onOpenTableOrder(table)}
-                    startIcon={<AddShoppingCartIcon sx={{ fontSize: 16 }} />}
-                    sx={{
-                      bgcolor: "#1c1c24",
-                      color: "#ffffff",
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      textTransform: "none",
-                      fontWeight: 800,
-                      py: 1,
-                      borderRadius: "12px",
-                      fontSize: "0.82rem",
-                      "&:hover": { bgcolor: "#f0b429", color: "#000" },
-                    }}
-                  >
-                    Tomar Pedido
-                  </Button>
-                )}
+              <TableTop busy={!!order} selected={detailTable?.info.id === table.id} />
+              <Box sx={{ position: "absolute", inset: "13%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "2cqw" }}>
+                <Typography component="span" className="cifra" sx={tableText(table.name, !!order)}>{tableText.label(table.name)}</Typography>
+                {order ? (
+                  <>
+                    <Typography component="span" className="cifra" sx={{ fontWeight: 700, fontSize: "clamp(0.8rem, 12.5cqw, 1.15rem)", lineHeight: 1.15 }}>{formatPrice(calculateTableTotal(order))}</Typography>
+                    <Typography component="span" sx={{ fontSize: "clamp(0.75rem, 10cqw, 0.9rem)", lineHeight: 1.25, fontWeight: 600, px: 0.8, borderRadius: "6px", ...(long && { bgcolor: "#b81f45", color: "#fff" }) }}>{formatElapsed(order.openedAt)}</Typography>
+                  </>
+                ) : <Typography component="span" sx={{ fontSize: "clamp(0.78rem, 11cqw, 0.95rem)", fontWeight: 600 }}>Libre</Typography>}
               </Box>
             </Box>
           );
         })}
       </Box>
+    );
+  };
 
-      {/* ═══════ BARRA INFERIOR DE ACCIONES RÁPIDAS DE MESA ═══════ */}
-      <Box
-        sx={{
-          position: "sticky",
-          bottom: { xs: 68, md: 12 },
-          left: 0,
-          right: 0,
-          bgcolor: "#14141c",
-          border: "1px solid rgba(255, 255, 255, 0.1)",
-          borderRadius: "16px",
-          p: 1.8,
-          mt: 2,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 1.5,
-          boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
-          zIndex: 10,
-        }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-          <Box
-            sx={{
-              width: 32,
-              height: 32,
-              borderRadius: "10px",
-              bgcolor: "rgba(240, 180, 41, 0.15)",
-              color: "#f0b429",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <TableRestaurantIcon sx={{ fontSize: 18 }} />
-          </Box>
-          <Box>
-            <Typography variant="body2" fontWeight={800} color="white">
-              Operaciones de Mesa
-            </Typography>
-            <Typography variant="caption" sx={{ color: "#777788" }}>
-              {occupiedCount} comanda{occupiedCount !== 1 ? "s" : ""} activa{occupiedCount !== 1 ? "s" : ""} en salón
-            </Typography>
-          </Box>
-        </Box>
+  if (organizing) return <OrganizarMesas onDone={(message) => { setOrganizing(false); if (message) setToastMsg(message); onRefresh(); }} />;
 
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-          {/* 1. AGREGAR PRODUCTO */}
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => setShowAddProductPicker(true)}
-            startIcon={<AddShoppingCartIcon sx={{ fontSize: 16 }} />}
-            sx={{
-              bgcolor: "#f0b429",
-              color: "#000",
-              fontWeight: 800,
-              fontSize: "0.82rem",
-              borderRadius: "10px",
-              textTransform: "none",
-              px: 2,
-              py: 0.8,
-              "&:hover": { bgcolor: "#e5a93c" },
-            }}
-          >
-            + Agregar Producto
-          </Button>
-
-          {/* 2. CAMBIAR MESA */}
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => {
-              const firstOcc = RESTAURANT_TABLES.find((t) => !!activeTableOrders[t.id]);
-              const firstFree = RESTAURANT_TABLES.find((t) => !activeTableOrders[t.id]);
-              setMoveModal({
-                open: true,
-                fromTableId: firstOcc ? firstOcc.id : RESTAURANT_TABLES[0].id,
-                toTableId: firstFree ? firstFree.id : RESTAURANT_TABLES[1].id,
-              });
-            }}
-            disabled={occupiedCount === 0}
-            startIcon={<SwapHorizIcon sx={{ fontSize: 17 }} />}
-            sx={{
-              color: "white",
-              borderColor: "rgba(255,255,255,0.18)",
-              fontWeight: 700,
-              fontSize: "0.82rem",
-              borderRadius: "10px",
-              textTransform: "none",
-              px: 1.8,
-              py: 0.8,
-              "&:hover": { borderColor: "#f0b429", bgcolor: "rgba(240, 180, 41, 0.08)", color: "#f0b429" },
-            }}
-          >
-            Cambiar Mesa
-          </Button>
-
-          {/* 3. CONVERTIR EN DOMICILIO */}
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => {
-              const firstOcc = RESTAURANT_TABLES.find((t) => !!activeTableOrders[t.id]);
-              if (firstOcc) {
-                setDeliveryModal({ open: true, tableId: firstOcc.id });
-              }
-            }}
-            disabled={occupiedCount === 0}
-            startIcon={<DeliveryDiningIcon sx={{ fontSize: 18 }} />}
-            sx={{
-              color: "#64b5f6",
-              borderColor: "rgba(100, 181, 246, 0.4)",
-              fontWeight: 700,
-              fontSize: "0.82rem",
-              borderRadius: "10px",
-              textTransform: "none",
-              px: 1.8,
-              py: 0.8,
-              "&:hover": { borderColor: "#64b5f6", bgcolor: "rgba(100, 181, 246, 0.1)" },
-            }}
-          >
-            Convertir en Domicilio
-          </Button>
-
-          {/* 4. UNIR MESAS */}
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => {
-              const occTables = RESTAURANT_TABLES.filter((t) => !!activeTableOrders[t.id]);
-              if (occTables.length >= 2) {
-                setMergeModal({
-                  open: true,
-                  sourceTableId: occTables[0].id,
-                  targetTableId: occTables[1].id,
-                });
-              }
-            }}
-            disabled={occupiedCount < 2}
-            startIcon={<CallMergeIcon sx={{ fontSize: 17 }} />}
-            sx={{
-              color: "#888899",
-              borderColor: "rgba(255,255,255,0.1)",
-              fontWeight: 700,
-              fontSize: "0.82rem",
-              borderRadius: "10px",
-              textTransform: "none",
-              px: 1.6,
-              py: 0.8,
-              "&:hover": { color: "white", borderColor: "rgba(255,255,255,0.3)" },
-            }}
-          >
-            Unir Mesas
-          </Button>
-        </Box>
+  return (
+    <Box sx={{ display: "flex", height: "100%" }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Page title="Mesas" actions={currentUser.isOwner && <Button variant="outlined" onClick={() => { startOrganizing(); setDetailTable(null); setOrganizing(true); }}>Organizar mesas</Button>} note={occupiedCount ? `${occupiedCount} de ${RESTAURANT_TABLES.length} ocupadas, ${formatPrice(totalSalonBalance)} por cobrar` : `${RESTAURANT_TABLES.length} mesas libres`}>
+          {zones.length > 1 && (
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 2 }}>
+              {["", ...zones].map((z) => <ZoneTab key={z} on={shownZone === z} onClick={() => setOnlyZone(z)}>{z || "Todas"}</ZoneTab>)}
+            </Box>
+          )}
+          {zones.filter((z) => !shownZone || z === shownZone).map((z) => (
+            <Box key={z} component="section" aria-label={z} sx={{ mb: 4 }}>
+              {zones.length > 1 && <Typography component="h2" variant="h6" sx={{ mb: 1 }}>{z}</Typography>}
+              {renderZone(RESTAURANT_TABLES.filter((t) => t.zone === z))}
+            </Box>
+          ))}
+        </Page>
       </Box>
-
-      {/* ═══════ DIALOG DETALLE COMANDA ═══════ */}
-      {detailTable && (
-        <Dialog
-          open
-          onClose={() => setDetailTable(null)}
-          maxWidth="xs"
-          fullWidth
-          PaperProps={{
-            sx: {
-              bgcolor: "#141419",
-              color: "white",
-              borderRadius: "18px",
-              border: "1px solid rgba(255,255,255,0.1)",
-            },
-          }}
-        >
-          <DialogTitle
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              bgcolor: "#1a1a24",
-              borderBottom: "1px solid rgba(255,255,255,0.08)",
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <TableRestaurantIcon sx={{ color: "#f0b429" }} />
-              <Typography variant="h6" fontWeight={800} color="white">
-                {detailTable.info.name}
-              </Typography>
-            </Box>
-            <Chip
-              label="Comanda Abierta"
-              size="small"
-              sx={{ bgcolor: "rgba(240,180,41,0.15)", color: "#f0b429", fontWeight: 800 }}
-            />
-          </DialogTitle>
-
-          <DialogContent sx={{ pt: 2.5, bgcolor: "#141419" }}>
-            <Box sx={{ display: "flex", justifyContent: "space-between", mb: 2 }}>
-              <Typography variant="caption" sx={{ color: "#888899" }}>
-                Abierta: {new Date(detailTable.order.openedAt).toLocaleTimeString("es-CO")}
-              </Typography>
-              <Typography variant="caption" sx={{ color: "#888899" }}>
-                Por: {detailTable.order.openedBy || "Cajero"}
-              </Typography>
-            </Box>
-
-            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-              {detailTable.order.items.map((item) => (
-                <Box
-                  key={item.productId}
-                  sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    py: 0.6,
-                    borderBottom: "1px solid rgba(255,255,255,0.04)",
-                  }}
-                >
-                  <Typography variant="body2" color="white" fontWeight={600}>
-                    <strong style={{ color: "#f0b429", marginRight: 8 }}>
-                      {item.quantity}x
-                    </strong>
-                    {item.name}
-                  </Typography>
-                  <Typography variant="body2" fontWeight={800} sx={{ color: "white" }}>
-                    {formatPrice(item.price * item.quantity)}
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
-
-            <Divider sx={{ my: 2, borderColor: "rgba(255,255,255,0.08)" }} />
-
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <Typography variant="h6" fontWeight={800} color="white">
-                Total Acumulado:
-              </Typography>
-              <Typography variant="h5" fontWeight={900} sx={{ color: "#f0b429" }}>
-                {formatPrice(calculateTableTotal(detailTable.order))}
-              </Typography>
-            </Box>
-          </DialogContent>
-
-          <DialogActions
-            sx={{
-              p: 2,
-              bgcolor: "#1a1a24",
-              borderTop: "1px solid rgba(255,255,255,0.08)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 1.5,
-            }}
-          >
-            {/* Fila 1: Operaciones Rápidas (Agregar Producto, Cambiar Mesa, Domicilio) */}
-            <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 1, flexWrap: "wrap" }}>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => {
-                  const info = detailTable.info;
-                  const ord = detailTable.order;
-                  setDetailTable(null);
-                  onOpenTableOrder(info, ord.items);
-                }}
-                startIcon={<AddShoppingCartIcon sx={{ fontSize: 16 }} />}
-                sx={{
-                  color: "#f0b429",
-                  borderColor: "rgba(240, 180, 41, 0.4)",
-                  borderRadius: "10px",
-                  textTransform: "none",
-                  fontWeight: 700,
-                  fontSize: "0.78rem",
-                  "&:hover": { bgcolor: "rgba(240, 180, 41, 0.1)", borderColor: "#f0b429" },
-                }}
-              >
-                + Agregar Producto
-              </Button>
-
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => {
-                  const currentId = detailTable.info.id;
-                  const firstFree = RESTAURANT_TABLES.find(
-                    (t) => !activeTableOrders[t.id] && t.id !== currentId
-                  );
-                  setMoveModal({
-                    open: true,
-                    fromTableId: currentId,
-                    toTableId: firstFree ? firstFree.id : (currentId === 1 ? 2 : 1),
-                  });
-                }}
-                startIcon={<SwapHorizIcon sx={{ fontSize: 16 }} />}
-                sx={{
-                  color: "white",
-                  borderColor: "rgba(255,255,255,0.18)",
-                  borderRadius: "10px",
-                  textTransform: "none",
-                  fontWeight: 700,
-                  fontSize: "0.78rem",
-                  "&:hover": { borderColor: "#f0b429", bgcolor: "rgba(240, 180, 41, 0.08)" },
-                }}
-              >
-                Cambiar Mesa
-              </Button>
-
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => {
-                  setDeliveryModal({ open: true, tableId: detailTable.info.id });
-                }}
-                startIcon={<DeliveryDiningIcon sx={{ fontSize: 16 }} />}
-                sx={{
-                  color: "#64b5f6",
-                  borderColor: "rgba(100, 181, 246, 0.35)",
-                  borderRadius: "10px",
-                  textTransform: "none",
-                  fontWeight: 700,
-                  fontSize: "0.78rem",
-                  "&:hover": { bgcolor: "rgba(100, 181, 246, 0.1)" },
-                }}
-              >
-                Convertir en Domicilio
-              </Button>
-            </Box>
-
-            {/* Fila 2: Cancelar, Pre-Cuenta, Cobrar, Cerrar */}
-            <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-              <Button
-                size="small"
-                onClick={() => handleCancelTableOrder(detailTable.info.id)}
-                startIcon={<DeleteOutlineIcon />}
-                sx={{ color: "#ff5252", textTransform: "none", fontWeight: 700, fontSize: "0.75rem" }}
-              >
-                Cancelar Comanda
-              </Button>
-
-              <Box sx={{ display: "flex", gap: 1 }}>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => handleOpenPreReceipt(detailTable.info, detailTable.order)}
-                  startIcon={<ReceiptLongIcon />}
-                  sx={{
-                    color: "#f0b429",
-                    borderColor: "rgba(240,180,41,0.3)",
-                    borderRadius: "10px",
-                    textTransform: "none",
-                    fontWeight: 700,
-                    fontSize: "0.78rem",
-                  }}
-                >
-                  Pre-Cuenta
-                </Button>
-
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => {
-                    const currentInfo = detailTable.info;
-                    const currentOrder = detailTable.order;
-                    setDetailTable(null);
-                    setPayingTable({ info: currentInfo, order: currentOrder });
-                  }}
-                  startIcon={<PaymentsIcon />}
-                  sx={{
-                    bgcolor: "#f0b429",
-                    color: "#000",
-                    borderRadius: "10px",
-                    fontWeight: 900,
-                    textTransform: "none",
-                    fontSize: "0.8rem",
-                    "&:hover": { bgcolor: "#e5a93c" },
-                  }}
-                >
-                  Cobrar Mesa
-                </Button>
-
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={() => setDetailTable(null)}
-                  sx={{ bgcolor: "#22222e", color: "white", borderRadius: "10px", textTransform: "none", fontSize: "0.78rem" }}
-                >
-                  Cerrar
-                </Button>
-              </Box>
-            </Box>
-          </DialogActions>
-        </Dialog>
-      )}
+      {wide
+        ? <Box sx={{ width: 360, flexShrink: 0 }}>{renderTicket()}</Box>
+        : (
+          <Drawer anchor="bottom" open={!!detailTable} onClose={() => setDetailTable(null)} PaperProps={{ sx: { maxHeight: "92dvh", bgcolor: "var(--board)", borderRadius: "18px 18px 0 0" } }}>
+            {detailTable && renderTicket(true)}
+          </Drawer>
+        )}
 
       {/* ═══════ MODAL CAMBIAR / MOVER MESA ═══════ */}
       {moveModal && (
@@ -1108,34 +405,34 @@ export default function Mesas({
           fullWidth
           PaperProps={{
             sx: {
-              bgcolor: "#141419",
-              color: "white",
+              bgcolor: "var(--panel)",
+              color: "var(--ink)",
               borderRadius: "18px",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "1px solid var(--line-strong)",
             },
           }}
         >
-          <DialogTitle sx={{ bgcolor: "#1a1a24", fontWeight: 800, color: "white", display: "flex", alignItems: "center", gap: 1 }}>
-            <SwapHorizIcon sx={{ color: "#f0b429" }} />
-            Cambiar Mesa de Salón
+          <DialogTitle sx={{ bgcolor: "var(--sunk)", fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 1 }}>
+            <SwapHorizIcon sx={{ color: "var(--accent)" }} />
+            Cambiar de mesa
           </DialogTitle>
-          <DialogContent sx={{ pt: 2.5, bgcolor: "#141419" }}>
-            <Typography variant="body2" sx={{ color: "#888899", mb: 2 }}>
+          <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
+            <Typography variant="body2" sx={{ color: "var(--muted)", mb: 2 }}>
               Traslade la comanda activa a otra mesa del salón. Si la mesa destino tiene comanda, los productos se unirán.
             </Typography>
 
             {/* Mesa Origen */}
             <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-              <InputLabel sx={{ color: "#888899" }}>Mesa Origen (Comanda Activa)</InputLabel>
+              <InputLabel sx={{ color: "var(--muted)" }}>De</InputLabel>
               <Select
                 value={moveModal.fromTableId}
-                label="Mesa Origen (Comanda Activa)"
+                label="De"
                 onChange={(e) => setMoveModal({ ...moveModal, fromTableId: Number(e.target.value) })}
                 sx={{
-                  bgcolor: "#1a1a24",
-                  color: "white",
+                  bgcolor: "var(--sunk)",
+                  color: "var(--ink)",
                   borderRadius: "10px",
-                  "& .MuiSvgIcon-root": { color: "#888" },
+                  "& .MuiSvgIcon-root": { color: "var(--muted)" },
                 }}
               >
                 {RESTAURANT_TABLES.filter((t) => !!activeTableOrders[t.id]).map((t) => (
@@ -1146,18 +443,18 @@ export default function Mesas({
               </Select>
             </FormControl>
 
-            {/* Mesa Destino */}
+            {/* A */}
             <FormControl fullWidth size="small" sx={{ mb: 1 }}>
-              <InputLabel sx={{ color: "#888899" }}>Mesa Destino</InputLabel>
+              <InputLabel sx={{ color: "var(--muted)" }}>A</InputLabel>
               <Select
                 value={moveModal.toTableId}
-                label="Mesa Destino"
+                label="A"
                 onChange={(e) => setMoveModal({ ...moveModal, toTableId: Number(e.target.value) })}
                 sx={{
-                  bgcolor: "#1a1a24",
-                  color: "white",
+                  bgcolor: "var(--sunk)",
+                  color: "var(--ink)",
                   borderRadius: "10px",
-                  "& .MuiSvgIcon-root": { color: "#888" },
+                  "& .MuiSvgIcon-root": { color: "var(--muted)" },
                 }}
               >
                 {RESTAURANT_TABLES.filter((t) => t.id !== moveModal.fromTableId).map((t) => {
@@ -1171,8 +468,8 @@ export default function Mesas({
               </Select>
             </FormControl>
           </DialogContent>
-          <DialogActions sx={{ p: 2, bgcolor: "#1a1a24" }}>
-            <Button onClick={() => setMoveModal(null)} sx={{ color: "#888", textTransform: "none" }}>
+          <DialogActions sx={{ p: 2, bgcolor: "var(--sunk)" }}>
+            <Button onClick={() => setMoveModal(null)} sx={{ color: "var(--muted)", textTransform: "none" }}>
               Cancelar
             </Button>
             <Button
@@ -1180,15 +477,15 @@ export default function Mesas({
               onClick={handleConfirmMoveTable}
               startIcon={<SwapHorizIcon />}
               sx={{
-                bgcolor: "#f0b429",
-                color: "#000",
-                fontWeight: 900,
+                bgcolor: "var(--accent)",
+                color: "var(--on-accent)",
+                fontWeight: 800,
                 borderRadius: "10px",
                 textTransform: "none",
-                "&:hover": { bgcolor: "#e5a93c" },
+                "&:hover": { bgcolor: "var(--accent)" },
               }}
             >
-              Confirmar Cambio
+              Cambiar de mesa
             </Button>
           </DialogActions>
         </Dialog>
@@ -1203,55 +500,55 @@ export default function Mesas({
           fullWidth
           PaperProps={{
             sx: {
-              bgcolor: "#141419",
-              color: "white",
+              bgcolor: "var(--panel)",
+              color: "var(--ink)",
               borderRadius: "18px",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "1px solid var(--line-strong)",
             },
           }}
         >
-          <DialogTitle sx={{ bgcolor: "#1a1a24", fontWeight: 800, color: "white", display: "flex", alignItems: "center", gap: 1 }}>
-            <DeliveryDiningIcon sx={{ color: "#64b5f6" }} />
+          <DialogTitle sx={{ bgcolor: "var(--sunk)", fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 1 }}>
+            <DeliveryDiningIcon sx={{ color: "var(--info)" }} />
             Convertir Mesa en Pedido a Domicilio
           </DialogTitle>
-          <DialogContent sx={{ pt: 2.5, bgcolor: "#141419" }}>
+          <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
             {/* Resumen de la mesa actual */}
             {activeTableOrders[deliveryModal.tableId] && (
-              <Box sx={{ p: 1.5, bgcolor: "#1a1a24", borderRadius: "12px", mb: 2.5, border: "1px solid rgba(255,255,255,0.06)" }}>
+              <Box sx={{ p: 1.5, bgcolor: "var(--sunk)", borderRadius: "12px", mb: 2.5, border: "1px solid var(--line)" }}>
                 <Box sx={{ display: "flex", justifyContent: "space-between", mb: 0.5 }}>
-                  <Typography variant="subtitle2" fontWeight={800} color="#f0b429">
+                  <Typography variant="subtitle2" fontWeight={800} color="var(--accent)">
                     {RESTAURANT_TABLES.find((t) => t.id === deliveryModal.tableId)?.name || "Mesa"}
                   </Typography>
-                  <Typography variant="subtitle2" fontWeight={900} color="white">
+                  <Typography variant="subtitle2" fontWeight={800} color="var(--ink)">
                     Subtotal: {formatPrice(calculateTableTotal(activeTableOrders[deliveryModal.tableId]))}
                   </Typography>
                 </Box>
-                <Typography variant="caption" sx={{ color: "#aaa" }}>
+                <Typography variant="caption" sx={{ color: "var(--muted)" }}>
                   {activeTableOrders[deliveryModal.tableId].items.map((i) => `${i.quantity}x ${i.name}`).join(" • ")}
                 </Typography>
               </Box>
             )}
 
-            {/* Búsqueda rápida de clientes registrados en Popayán */}
+            {/* Búsqueda rápida de clientes registrados */}
             <Box sx={{ mb: 2 }}>
-              <Typography variant="caption" sx={{ color: "#888899", fontWeight: 700, display: "block", mb: 0.8 }}>
-                SELECCIONAR CLIENTE FRECUENTE EN POPAYÁN (OPCIONAL):
+              <Typography variant="caption" sx={{ color: "var(--muted)", fontWeight: 700, display: "block", mb: 0.8 }}>
+                Cliente frecuente (opcional)
               </Typography>
               <Box sx={{ display: "flex", gap: 1, overflowX: "auto", pb: 0.8 }}>
                 {customersList.slice(0, 5).map((cust) => (
                   <Chip
                     key={cust.id}
-                    label={`${cust.name} (${cust.neighborhood || "Popayán"})`}
+                    label={cust.neighborhood ? `${cust.name} (${cust.neighborhood})` : cust.name}
                     onClick={() => handleSelectCustomerForDelivery(cust)}
                     size="small"
                     sx={{
-                      bgcolor: "#1a1a24",
-                      color: "#64b5f6",
-                      border: "1px solid rgba(100, 181, 246, 0.3)",
+                      bgcolor: "var(--sunk)",
+                      color: "var(--info)",
+                      border: "1px solid var(--info)",
                       cursor: "pointer",
-                      fontSize: "0.72rem",
+                      fontSize: "0.82rem",
                       fontWeight: 700,
-                      "&:hover": { bgcolor: "rgba(100, 181, 246, 0.15)" },
+                      "&:hover": { bgcolor: "var(--info-soft)" },
                     }}
                   />
                 ))}
@@ -1268,13 +565,13 @@ export default function Mesas({
                 onChange={(e) => setDeliveryCustName(e.target.value)}
                 placeholder="Ej. Juan Pérez"
                 InputProps={{
-                  startAdornment: <PersonIcon sx={{ color: "#888", fontSize: 18, mr: 1 }} />,
+                  startAdornment: <PersonIcon sx={{ color: "var(--muted)", fontSize: 18, mr: 1 }} />,
                 }}
                 sx={{
-                  bgcolor: "#1a1a24",
+                  bgcolor: "var(--sunk)",
                   borderRadius: "10px",
-                  input: { color: "white" },
-                  label: { color: "#888899" },
+                  input: { color: "var(--ink)" },
+                  label: { color: "var(--muted)" },
                 }}
               />
 
@@ -1287,28 +584,28 @@ export default function Mesas({
                   onChange={(e) => setDeliveryCustPhone(e.target.value)}
                   placeholder="310 123 4567"
                   InputProps={{
-                    startAdornment: <PhoneIcon sx={{ color: "#888", fontSize: 18, mr: 1 }} />,
+                    startAdornment: <PhoneIcon sx={{ color: "var(--muted)", fontSize: 18, mr: 1 }} />,
                   }}
                   sx={{
-                    bgcolor: "#1a1a24",
+                    bgcolor: "var(--sunk)",
                     borderRadius: "10px",
-                    input: { color: "white" },
-                    label: { color: "#888899" },
+                    input: { color: "var(--ink)" },
+                    label: { color: "var(--muted)" },
                   }}
                 />
 
                 <TextField
                   fullWidth
                   size="small"
-                  label="Barrio en Popayán"
+                  label="Barrio"
                   value={deliveryCustNeighborhood}
                   onChange={(e) => setDeliveryCustNeighborhood(e.target.value)}
-                  placeholder="El Recuerdo, Sauces, Centro..."
+                  placeholder=""
                   sx={{
-                    bgcolor: "#1a1a24",
+                    bgcolor: "var(--sunk)",
                     borderRadius: "10px",
-                    input: { color: "white" },
-                    label: { color: "#888899" },
+                    input: { color: "var(--ink)" },
+                    label: { color: "var(--muted)" },
                   }}
                 />
               </Box>
@@ -1321,13 +618,13 @@ export default function Mesas({
                 onChange={(e) => setDeliveryCustAddress(e.target.value)}
                 placeholder="Cra. 9 # 12-45 Casa blanca"
                 InputProps={{
-                  startAdornment: <LocationOnIcon sx={{ color: "#ff5252", fontSize: 18, mr: 1 }} />,
+                  startAdornment: <LocationOnIcon sx={{ color: "var(--bad)", fontSize: 18, mr: 1 }} />,
                 }}
                 sx={{
-                  bgcolor: "#1a1a24",
+                  bgcolor: "var(--sunk)",
                   borderRadius: "10px",
-                  input: { color: "white" },
-                  label: { color: "#888899" },
+                  input: { color: "var(--ink)" },
+                  label: { color: "var(--muted)" },
                 }}
               />
 
@@ -1337,12 +634,12 @@ export default function Mesas({
                 label="Notas / Indicaciones del Domicilio"
                 value={deliveryCustNotes}
                 onChange={(e) => setDeliveryCustNotes(e.target.value)}
-                placeholder="Sin cebolla, llevar cambio de 50mil, tocar timbre..."
+                placeholder="Ej.: sin cebolla, llevar cambio"
                 sx={{
-                  bgcolor: "#1a1a24",
+                  bgcolor: "var(--sunk)",
                   borderRadius: "10px",
-                  input: { color: "white" },
-                  label: { color: "#888899" },
+                  input: { color: "var(--ink)" },
+                  label: { color: "var(--muted)" },
                 }}
               />
 
@@ -1350,55 +647,51 @@ export default function Mesas({
                 <TextField
                   fullWidth
                   size="small"
-                  type="number"
-                  label="Costo de Domicilio ($)"
+                  label="Costo del domicilio"
+                  inputProps={{ inputMode: "decimal" }}
                   value={deliveryFee}
-                  onChange={(e) => setDeliveryFee(Number(e.target.value))}
+                  onChange={(e) => setDeliveryFee(e.target.value)}
                   sx={{
-                    bgcolor: "#1a1a24",
+                    bgcolor: "var(--sunk)",
                     borderRadius: "10px",
-                    input: { color: "white" },
-                    label: { color: "#888899" },
+                    input: { color: "var(--ink)" },
+                    label: { color: "var(--muted)" },
                   }}
                 />
 
                 <FormControl fullWidth size="small">
-                  <InputLabel sx={{ color: "#888899" }}>Forma de Pago</InputLabel>
+                  <InputLabel sx={{ color: "var(--muted)" }}>Forma de Pago</InputLabel>
                   <Select
                     value={deliveryPayMethod}
                     label="Forma de Pago"
                     onChange={(e) => setDeliveryPayMethod(e.target.value as PaymentMethod)}
                     sx={{
-                      bgcolor: "#1a1a24",
-                      color: "white",
+                      bgcolor: "var(--sunk)",
+                      color: "var(--ink)",
                       borderRadius: "10px",
-                      "& .MuiSvgIcon-root": { color: "#888" },
+                      "& .MuiSvgIcon-root": { color: "var(--muted)" },
                     }}
                   >
-                    <MenuItem value="efectivo">Efectivo</MenuItem>
-                    <MenuItem value="nequi">Nequi</MenuItem>
-                    <MenuItem value="bancolombia">Bancolombia</MenuItem>
-                    <MenuItem value="daviplata">Daviplata</MenuItem>
-                    <MenuItem value="datafono">Datáfono</MenuItem>
+                    {(paymentMethods as PaymentMethod[]).map((p) => <MenuItem key={p} value={p}>{METHODS[p].label}</MenuItem>)}
                   </Select>
                 </FormControl>
               </Box>
 
               {/* Total final del domicilio */}
               {activeTableOrders[deliveryModal.tableId] && (
-                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pt: 1, borderTop: "1px dashed rgba(255,255,255,0.08)" }}>
-                  <Typography variant="body2" color="#aaa">
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pt: 1, borderTop: "1px dashed var(--line-strong)" }}>
+                  <Typography variant="body2" color="var(--muted)">
                     Total a Cobrar al Cliente:
                   </Typography>
-                  <Typography variant="h6" fontWeight={900} color="#69f0ae">
-                    {formatPrice(calculateTableTotal(activeTableOrders[deliveryModal.tableId]) + (Number(deliveryFee) || 0))}
+                  <Typography variant="h6" fontWeight={800} color="var(--ok)">
+                    {formatPrice(calculateTableTotal(activeTableOrders[deliveryModal.tableId]) + (parseMoney(deliveryFee) ?? 0))}
                   </Typography>
                 </Box>
               )}
             </Box>
           </DialogContent>
-          <DialogActions sx={{ p: 2, bgcolor: "#1a1a24" }}>
-            <Button onClick={() => setDeliveryModal(null)} sx={{ color: "#888", textTransform: "none" }}>
+          <DialogActions sx={{ p: 2, bgcolor: "var(--sunk)" }}>
+            <Button onClick={() => setDeliveryModal(null)} sx={{ color: "var(--muted)", textTransform: "none" }}>
               Cancelar
             </Button>
             <Button
@@ -1406,13 +699,13 @@ export default function Mesas({
               onClick={handleConfirmConvertToDelivery}
               startIcon={<DeliveryDiningIcon />}
               sx={{
-                bgcolor: "#64b5f6",
-                color: "#000",
-                fontWeight: 900,
+                bgcolor: "var(--info)",
+                color: "var(--on-accent)",
+                fontWeight: 800,
                 borderRadius: "10px",
                 textTransform: "none",
                 px: 2,
-                "&:hover": { bgcolor: "#42a5f5" },
+                "&:hover": { bgcolor: "var(--info)" },
               }}
             >
               Confirmar y Pasar a Domicilio
@@ -1430,33 +723,33 @@ export default function Mesas({
           fullWidth
           PaperProps={{
             sx: {
-              bgcolor: "#141419",
-              color: "white",
+              bgcolor: "var(--panel)",
+              color: "var(--ink)",
               borderRadius: "18px",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "1px solid var(--line-strong)",
             },
           }}
         >
-          <DialogTitle sx={{ bgcolor: "#1a1a24", fontWeight: 800, color: "white", display: "flex", alignItems: "center", gap: 1 }}>
-            <CallMergeIcon sx={{ color: "#f0b429" }} />
+          <DialogTitle sx={{ bgcolor: "var(--sunk)", fontWeight: 800, color: "var(--ink)", display: "flex", alignItems: "center", gap: 1 }}>
+            <CallMergeIcon sx={{ color: "var(--accent)" }} />
             Unir Comandas de Mesas
           </DialogTitle>
-          <DialogContent sx={{ pt: 2.5, bgcolor: "#141419" }}>
-            <Typography variant="body2" sx={{ color: "#888899", mb: 2 }}>
+          <DialogContent sx={{ pt: 2.5, bgcolor: "var(--panel)" }}>
+            <Typography variant="body2" sx={{ color: "var(--muted)", mb: 2 }}>
               Combine los consumos de dos mesas en una sola cuenta. La mesa a unir quedará liberada.
             </Typography>
 
             <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-              <InputLabel sx={{ color: "#888899" }}>Mesa a Unir (Se Liberará)</InputLabel>
+              <InputLabel sx={{ color: "var(--muted)" }}>Mesa a Unir (Se Liberará)</InputLabel>
               <Select
                 value={mergeModal.sourceTableId}
                 label="Mesa a Unir (Se Liberará)"
                 onChange={(e) => setMergeModal({ ...mergeModal, sourceTableId: Number(e.target.value) })}
                 sx={{
-                  bgcolor: "#1a1a24",
-                  color: "white",
+                  bgcolor: "var(--sunk)",
+                  color: "var(--ink)",
                   borderRadius: "10px",
-                  "& .MuiSvgIcon-root": { color: "#888" },
+                  "& .MuiSvgIcon-root": { color: "var(--muted)" },
                 }}
               >
                 {RESTAURANT_TABLES.filter((t) => !!activeTableOrders[t.id]).map((t) => (
@@ -1468,16 +761,16 @@ export default function Mesas({
             </FormControl>
 
             <FormControl fullWidth size="small">
-              <InputLabel sx={{ color: "#888899" }}>Mesa Principal Destino</InputLabel>
+              <InputLabel sx={{ color: "var(--muted)" }}>Mesa Principal Destino</InputLabel>
               <Select
                 value={mergeModal.targetTableId}
                 label="Mesa Principal Destino"
                 onChange={(e) => setMergeModal({ ...mergeModal, targetTableId: Number(e.target.value) })}
                 sx={{
-                  bgcolor: "#1a1a24",
-                  color: "white",
+                  bgcolor: "var(--sunk)",
+                  color: "var(--ink)",
                   borderRadius: "10px",
-                  "& .MuiSvgIcon-root": { color: "#888" },
+                  "& .MuiSvgIcon-root": { color: "var(--muted)" },
                 }}
               >
                 {RESTAURANT_TABLES.filter((t) => !!activeTableOrders[t.id] && t.id !== mergeModal.sourceTableId).map((t) => (
@@ -1488,8 +781,8 @@ export default function Mesas({
               </Select>
             </FormControl>
           </DialogContent>
-          <DialogActions sx={{ p: 2, bgcolor: "#1a1a24" }}>
-            <Button onClick={() => setMergeModal(null)} sx={{ color: "#888", textTransform: "none" }}>
+          <DialogActions sx={{ p: 2, bgcolor: "var(--sunk)" }}>
+            <Button onClick={() => setMergeModal(null)} sx={{ color: "var(--muted)", textTransform: "none" }}>
               Cancelar
             </Button>
             <Button
@@ -1497,88 +790,15 @@ export default function Mesas({
               onClick={handleConfirmMergeTables}
               startIcon={<CallMergeIcon />}
               sx={{
-                bgcolor: "#f0b429",
-                color: "#000",
-                fontWeight: 900,
+                bgcolor: "var(--accent)",
+                color: "var(--on-accent)",
+                fontWeight: 800,
                 borderRadius: "10px",
                 textTransform: "none",
-                "&:hover": { bgcolor: "#e5a93c" },
+                "&:hover": { bgcolor: "var(--accent)" },
               }}
             >
               Confirmar Unión
-            </Button>
-          </DialogActions>
-        </Dialog>
-      )}
-
-      {/* ═══════ MODAL SELECCIONAR MESA PARA AGREGAR PRODUCTO ═══════ */}
-      {showAddProductPicker && (
-        <Dialog
-          open={showAddProductPicker}
-          onClose={() => setShowAddProductPicker(false)}
-          maxWidth="xs"
-          fullWidth
-          PaperProps={{
-            sx: {
-              bgcolor: "#141419",
-              color: "white",
-              borderRadius: "18px",
-              border: "1px solid rgba(255,255,255,0.1)",
-            },
-          }}
-        >
-          <DialogTitle sx={{ bgcolor: "#1a1a24", fontWeight: 800, color: "white", display: "flex", alignItems: "center", gap: 1 }}>
-            <AddShoppingCartIcon sx={{ color: "#f0b429" }} />
-            Seleccionar Mesa para Agregar Producto
-          </DialogTitle>
-          <DialogContent sx={{ pt: 2, bgcolor: "#141419" }}>
-            <Typography variant="caption" sx={{ color: "#888899", mb: 1.5, display: "block" }}>
-              Elija la mesa a la cual desea añadir platos, bebidas o adicionales en el POS:
-            </Typography>
-
-            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.2 }}>
-              {RESTAURANT_TABLES.map((t) => {
-                const order = activeTableOrders[t.id];
-                const isOcc = !!order && order.items.length > 0;
-                return (
-                  <Button
-                    key={t.id}
-                    variant="outlined"
-                    onClick={() => {
-                      setShowAddProductPicker(false);
-                      onOpenTableOrder(t, order?.items);
-                    }}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: "12px",
-                      textAlign: "left",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      borderColor: isOcc ? "#f0b429" : "rgba(255,255,255,0.1)",
-                      bgcolor: isOcc ? "rgba(240, 180, 41, 0.08)" : "transparent",
-                      color: "white",
-                      textTransform: "none",
-                      "&:hover": {
-                        bgcolor: isOcc ? "rgba(240, 180, 41, 0.15)" : "rgba(255,255,255,0.05)",
-                        borderColor: "#f0b429",
-                      },
-                    }}
-                  >
-                    <Typography variant="body2" fontWeight={800} color={isOcc ? "#f0b429" : "white"}>
-                      {t.name}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: isOcc ? "#69f0ae" : "#888" }}>
-                      {isOcc ? `${order.items.length} productos` : "Libre"}
-                    </Typography>
-                  </Button>
-                );
-              })}
-            </Box>
-          </DialogContent>
-          <DialogActions sx={{ p: 2, bgcolor: "#1a1a24" }}>
-            <Button onClick={() => setShowAddProductPicker(false)} sx={{ color: "#888", textTransform: "none" }}>
-              Cerrar
             </Button>
           </DialogActions>
         </Dialog>
@@ -1595,9 +815,9 @@ export default function Mesas({
           onClose={() => setToastMsg(null)}
           severity="success"
           sx={{
-            bgcolor: "#1a1a24",
-            color: "white",
-            border: "1px solid #69f0ae",
+            bgcolor: "var(--sunk)",
+            color: "var(--ink)",
+            border: "1px solid var(--ok)",
             fontWeight: 700,
             borderRadius: "12px",
           }}
@@ -1613,9 +833,9 @@ export default function Mesas({
           total={calculateTableTotal(payingTable.order)}
           tableNumber={payingTable.info.id}
           tableName={payingTable.info.name}
+          fromTable
           onClose={() => setPayingTable(null)}
           onComplete={() => {
-            clearTableOrder(payingTable.info.id);
             setPayingTable(null);
             reloadTables();
           }}
